@@ -7,10 +7,6 @@ const DEFAULT_STATS = [
   { label: '参与', value: 0 }
 ];
 
-function countActions(activities, action) {
-  return activities.filter((item) => item.action === action).length;
-}
-
 function buildNextAction({ user, myPosts, openMyPosts, activities, profileNeedsSetup }) {
   if (user.isGuest) {
     return {
@@ -60,33 +56,54 @@ function buildNextAction({ user, myPosts, openMyPosts, activities, profileNeedsS
   };
 }
 
-function buildLinkSummaries(myPosts, openMyPosts, activities) {
-  const resolvedCount = myPosts.filter((post) => post.status === 'resolved').length;
-  const confirmCount = countActions(activities, 'confirm');
-  const reportCount = countActions(activities, 'report');
+function buildLinkSummaries(myPosts, openMyPosts, activities, counts) {
   return {
     myPostsText: myPosts.length
-      ? `${openMyPosts.length} 条处理中，${resolvedCount} 条已关闭`
+      ? `${openMyPosts.length} 条处理中，${counts.resolved} 条已关闭`
       : '还没有发布过任务',
     activitiesText: activities.length
-      ? `确认 ${confirmCount} 次，举报 ${reportCount} 次`
+      ? `确认 ${counts.confirm} 次，举报 ${counts.report} 次`
       : '还没有参与记录'
   };
 }
 
 export function buildMeState({ user, posts = [], reactions = [], profileNeedsSetup = false }) {
-  const myPosts = posts.filter((post) => post.isMine || post.publisherId === user.id);
+  const myPosts = [];
+  const openMyPosts = [];
+  let resolvedCount = 0;
+  posts.forEach((post) => {
+    if (!post.isMine && post.publisherId !== user.id) {
+      return;
+    }
+    myPosts.push(post);
+    if (isOpenPost(post)) {
+      openMyPosts.push(post);
+    }
+    if (post.status === 'resolved') {
+      resolvedCount += 1;
+    }
+  });
   const activities = buildActivities(posts, reactions);
-  const openMyPosts = myPosts.filter(isOpenPost);
+  const actionCounts = activities.reduce((counts, item) => {
+    if (item.action === 'confirm') {
+      counts.confirm += 1;
+    } else if (item.action === 'report') {
+      counts.report += 1;
+    }
+    return counts;
+  }, { confirm: 0, report: 0 });
   const stats = myPosts.length || activities.length
     ? [
       { label: '我发布', value: myPosts.length },
       { label: '处理中', value: openMyPosts.length },
-      { label: '已关闭', value: myPosts.filter((post) => post.status === 'resolved').length },
+      { label: '已关闭', value: resolvedCount },
       { label: '参与', value: reactions.length }
     ]
     : DEFAULT_STATS;
-  const linkSummaries = buildLinkSummaries(myPosts, openMyPosts, activities);
+  const linkSummaries = buildLinkSummaries(myPosts, openMyPosts, activities, {
+    resolved: resolvedCount,
+    ...actionCounts
+  });
   return {
     stats,
     myPostCount: myPosts.length,

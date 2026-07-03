@@ -18,15 +18,28 @@ Page({
 
   async refresh() {
     const user = getCurrentUser();
-    const posts = (await listPosts())
-      .map(decoratePost)
-      .filter((post) => post.isMine || post.publisherId === user.id);
+    const posts = [];
+    let openCount = 0;
+    let resolvedCount = 0;
+    (await listPosts()).forEach((rawPost) => {
+      if (!rawPost.isMine && rawPost.publisherId !== user.id) {
+        return;
+      }
+      const post = decoratePost(rawPost);
+      posts.push(post);
+      if (isOpenPost(post)) {
+        openCount += 1;
+      }
+      if (post.status === 'resolved') {
+        resolvedCount += 1;
+      }
+    });
     this.setData({
       posts,
       stats: [
         { label: '全部', value: posts.length },
-        { label: '处理中', value: posts.filter(isOpenPost).length },
-        { label: '已关闭', value: posts.filter((post) => post.status === 'resolved').length }
+        { label: '处理中', value: openCount },
+        { label: '已关闭', value: resolvedCount }
       ]
     });
   },

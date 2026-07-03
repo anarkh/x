@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const cloud = require('wx-server-sdk');
 
 cloud.init({
@@ -9,6 +10,10 @@ const db = cloud.database();
 function isMissingCollectionError(error) {
   return error
     && (error.errCode === -502005 || String(error.errMsg || error.message || '').includes('ResourceNotFound'));
+}
+
+function logHash(value) {
+  return value ? crypto.createHash('sha1').update(String(value)).digest('hex').slice(0, 12) : '';
 }
 
 exports.main = async () => {
@@ -55,11 +60,11 @@ exports.main = async () => {
   console.info('[getMyRole] checked role', {
     appid: APPID,
     env: ENV,
-    openid: OPENID,
+    openidHash: logHash(OPENID),
     ok: Boolean(admin),
     reason,
     matchCount: records.length,
-    matchedIds: records.map((item) => item._id || ''),
+    matchedIdHashes: records.map((item) => logHash(item._id || '')),
     roles: records.map((item) => item.role || ''),
     enabledValues: records.map((item) => item.enabled)
   });
