@@ -7,7 +7,7 @@
 - 标准初始化入口：`bash harness/init.sh`
 - 标准基础验证：`npm run check:json`，`node harness/check-harness.mjs`
 - 当前最高优先级未完成功能：`map-feed-001`
-- 当前正在实现的用户请求：服务优化，在不影响功能的前提下简化所有操作和非必要展示；每次修改后 3 个子 agent 审阅，两票通过才算通过
+- 当前正在实现的用户请求：全量性能优化和安全性检查，优先修复高置信、低风险问题并记录验证证据
 - 当前 blocker：静态门禁已通过；WeChat DevTools service port 9420 仍不可连接，因此真实 DevTools/真机视觉和点击验收尚未执行
 
 ## 会话记录
@@ -1334,3 +1334,19 @@
 - 已记录证据：发布流专项输出 `Publish flow checks passed.`；`npm run check` 输出 `Checked 11 JSON files.`、`Harness OK: 6 features checked.`、`Service simplification checks passed.` 和最终 `DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；`bash harness/init.sh` 输出 `Harness init complete.`；两条 diff whitespace 检查均无输出
 - 已知风险或未解决问题：没有执行真实 WeChat DevTools/真机视觉验收；readiness 仍报告 9420 service port blocked / connection refused。`git pull --autostash` 因冲突保留了 `stash@{0}` 作为备份，当前改动已应用到工作区并解决冲突，未删除该备份
 - 下一步最佳动作：在 DevTools 手动打开发布页，确认截图中的表单层级已经变为单层面板、底部“还差标题/补标题”状态颜色对比正常，并实际点选 `长期/自定义` 有效期回归发布流程
+
+### Session 097PerformanceSecurityAudit
+
+- 日期：2026-07-02
+- 分支：`main`
+- 工作区：`/Users/bytedance/.codex/worktrees/da89/x`；AGENTS.md 历史根路径仍写 `/Users/bytedance/git/x`，本轮按当前 Codex worktree 执行
+- 本轮目标：按用户 `/goal` 做一次全量性能优化和安全性检查
+- 已完成安全检查：梳理 WeChat 小程序、`utils/store.js`、`cloudfunctions/posts`、`cloudfunctions/getMyRole` 的信任边界；扫描 secret/历史高危前缀、CloudBase action 鉴权、管理员路径、评论/反馈/图片/病毒传播埋点白名单、CI workflow、Docker/IaC、repo-local `.agents/skills`；根项目和两个云函数目录 `npm audit --omit=dev --json` 均为 0 vulnerabilities
+- 已完成安全修复：`cloudfunctions/getMyRole/index.js` 不再把 raw `OPENID` 和 raw admin document id 写入 CloudBase 日志，改为短 SHA-1 哈希；`.github/workflows/readiness.yml` 将 `actions/checkout@v4` 和 `actions/setup-node@v4` pin 到当前 tag 对应的 commit SHA，降低 tag move 供应链风险；`.gitignore` 新增 `.gstack/`，确保本地安全报告不会被提交
+- 已完成性能优化：`pages/me/me-state.js`、`pages/my-posts/my-posts.js`、`pages/activities/activities.js` 将重复 `filter` 统计改为单次遍历/`reduce`，减少个人页、我的发布和参与记录页对最多 100 条帖子与活动记录的重复扫描；`package.json` 增加 `"type": "module"`，消除 Node 检查脚本动态导入 ES module 时的重解析警告
+- 已生成本地报告：`.gstack/security-reports/2026-07-02T13-12-28Z-security.json`，该目录已被 `.gitignore` 忽略；报告结论为无仍开放的 high/critical 高置信发现，本轮有日志隐私和 CI action pinning 两项安全硬化已修复
+- 运行过的验证：`bash harness/init.sh`；`npm run check`；`node --check cloudfunctions/getMyRole/index.js`；`node --check pages/me/me-state.js`；`node --check pages/my-posts/my-posts.js`；`node --check pages/activities/activities.js`；`node scripts/check-me-state.mjs`；`node scripts/check-performance-guards.mjs`；根目录 `npm install --package-lock-only --ignore-scripts`/audit；`cloudfunctions/posts` 和 `cloudfunctions/getMyRole` 下 `npm audit --omit=dev --json`；`node scripts/check-json.mjs`；`git diff --check`；临时 getMyRole 日志隐私断言；`git ls-remote` 校验两个 GitHub Actions v4 tag 当前 SHA
+- 已记录证据：`npm run check` 输出 `Checked 11 JSON files.`、`Harness OK: 6 features checked.`、`Performance guard checks passed.`、`Admin auth error checks passed.`、`DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；`bash harness/init.sh` 输出 `Harness init complete.`；两个云函数目录 audit 均报告 critical/high/total 为 0；日志隐私断言输出 `getMyRole log privacy check passed.`
+- 更新过的文件或工件：`.github/workflows/readiness.yml`，`.gitignore`，`package.json`，`package-lock.json`，`cloudfunctions/getMyRole/index.js`，`pages/me/me-state.js`，`pages/my-posts/my-posts.js`，`pages/activities/activities.js`，`harness/claude-progress.md`，忽略的本地 `.gstack/security-reports/2026-07-02T13-12-28Z-security.json`
+- 已知风险或未解决问题：没有执行真实 WeChat DevTools/真机 UI 和性能体感验收；readiness 仍报告 9420 service port blocked / connection refused。未读取全局 AI skills/hooks，因为这会超出仓库范围；也未做 CloudBase 线上数据库权限 readback
+- 下一步最佳动作：恢复 WeChat DevTools service port 后，做发布/地图/详情/管理/个人页真实 smoke；如果要进一步提升安全置信度，再做 CloudBase 线上集合权限 readback 和全局 agent skill/hook 扫描

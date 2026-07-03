@@ -2,6 +2,7 @@
   "name": "street-tasks",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "WeChat mini program for short-lived neighborhood tasks.",
   "scripts": {
     "check": "npm run check:json && npm run check:harness && npm run check:readiness",
