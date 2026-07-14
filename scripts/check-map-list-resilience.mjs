@@ -41,12 +41,23 @@ function hasAnyDecl(rule, patterns) {
   return patterns.some((pattern) => hasDecl(rule, pattern));
 }
 
+const mapPage = ruleFor('.map-page');
+const taskMap = ruleFor('.task-map');
 const listDrawer = ruleFor('.list-drawer');
 const mapToolRow = ruleFor('.map-tool-row');
+const mapToolButton = ruleFor('.map-tool-button');
 const discoverToolButton = ruleFor('.discover-tool-button');
 const listOpenTaskMap = ruleFor('.map-page.list-open .task-map');
 const listFab = ruleFor('.list-fab');
 const listFabLine = ruleFor('.list-fab-line');
+const diagnosticPanel = ruleFor('.diagnostic-panel');
+const diagnosticTitle = ruleFor('.diagnostic-title');
+const diagnosticAction = ruleFor('.diagnostic-action');
+const selectedCard = ruleFor('.selected-card');
+const selectedHead = ruleFor('.selected-head');
+const selectedTag = ruleFor('.selected-tag');
+const selectedDetail = ruleFor('.selected-detail');
+const selectedClose = ruleFor('.selected-close');
 const listOpenDrawer = ruleFor('.map-page.list-open .list-drawer');
 const postList = ruleFor('.post-list');
 const postCard = ruleFor('.post-card');
@@ -70,6 +81,10 @@ const wxmlChecks = [
   ['discover nearby tool button', /<cover-view[^>]+class="[^"]*\bdiscover-tool-button\b[^"]*"[^>]+bindtap="discoverNearby"[\s\S]*<cover-image[^>]+class="[^"]*\bsearch-icon\b[^"]*"/],
   ['cover-view top-right list entry', /<cover-view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="list-fab"[^>]+bindtap="showList"/],
   ['single-line aligned list count', /<cover-view[^>]+class="[^"]*\blist-fab-line\b[^"]*"[^>]*>列表 \{\{visiblePosts\.length\}\}<\/cover-view>/],
+  ['cover-view selected task card', /<cover-view[^>]+wx:if="\{\{selectedPost && !showList\}\}"[^>]+class="selected-card"/],
+  ['selected task card cover image', /<cover-image[^>]+wx:if="\{\{selectedPost\.coverImage\}\}"[^>]+class="[^"]*\bselected-thumb\b[^"]*"[^>]+src="\{\{selectedPost\.coverImage\}\}"/],
+  ['selected task card close control', /<cover-view[^>]+class="[^"]*\bselected-close\b[^"]*"[^>]+bindtap="clearSelectedPost"/],
+  ['selected task card detail control', /<cover-view[^>]+class="[^"]*\bselected-detail\b[^"]*"[^>]+data-id="\{\{selectedPost\.id\}\}"[^>]+bindtap="openDetail"/],
   ['list drawer container', /<view[^>]+class="[^"]*\blist-drawer\b[^"]*\bopen\b[^"]*"/],
   ['task list scroll-view', /<scroll-view[^>]+class="[^"]*\bpost-list\b[^"]*"[^>]*scroll-y/],
   ['task card repeat container', /<view[^>]+wx:for="\{\{visiblePosts\}\}"[^>]+class="[^"]*\bpost-card\b[^"]*"/],
@@ -95,7 +110,32 @@ expect(
   hasWxml(/class="post-title-row"[\s\S]*class="post-title"[\s\S]*class="post-inline-tags"/),
   'WXML should keep category/status tags immediately after the title in the title row'
 );
+expect(
+  !hasWxml(/<view[^>]+class="[^"]*\bselected-card\b/) && !hasWxml(/<button[^>]+class="[^"]*\bselected-detail\b/),
+  'WXML selected task card must not use ordinary view/button over the native map'
+);
 
+expect(mapPage, 'WXSS missing .map-page rule');
+expect(
+  hasEveryDecl(mapPage, [
+    /height:\s*100vh;/,
+    /background:\s*#FFFFFF;/,
+    /position:\s*relative;/,
+    /overflow:\s*hidden;/
+  ]),
+  'WXSS .map-page should provide a fixed white viewport behind the native map and tabBar safe area'
+);
+expect(taskMap, 'WXSS missing .task-map rule');
+expect(
+  hasEveryDecl(taskMap, [
+    /position:\s*absolute;/,
+    /top:\s*0;/,
+    /left:\s*0;/,
+    /width:\s*100%;/,
+    /height:\s*calc\(100vh\s*-\s*116rpx\s*-\s*env\(safe-area-inset-bottom\)\);/
+  ]),
+  'WXSS .task-map should start at the top and stop above the custom tabBar instead of leaking behind it'
+);
 expect(listDrawer, 'WXSS missing .list-drawer rule');
 expect(mapToolRow, 'WXSS missing .map-tool-row rule');
 expect(
@@ -109,10 +149,8 @@ expect(
 
 expect(discoverToolButton, 'WXSS missing .discover-tool-button rule');
 expect(
-  hasEveryDecl(discoverToolButton, [
-    /background:\s*#d7673f;/,
-    /margin-left:\s*16rpx;/
-  ]),
+  hasDecl(discoverToolButton, /background:\s*#EA580C;/)
+    && hasDecl(discoverToolButton, /margin-left:\s*16rpx;/),
   'WXSS .discover-tool-button should stay visible beside the locate button with a solid cover-view-safe background'
 );
 
@@ -123,13 +161,16 @@ expect(listFab, 'WXSS missing .list-fab rule');
 expect(
   hasEveryDecl(listFab, [
     /position:\s*absolute;/,
-    /top:\s*24rpx;/,
-    /right:\s*24rpx;/,
     /width:\s*146rpx;/,
     /height:\s*70rpx;/,
-    /background:\s*rgba\(255,\s*254,\s*250,\s*0\.96\);/,
     /z-index:\s*9;/
-  ]),
+  ])
+    && hasDecl(listFab, /top:\s*24rpx;/)
+    && hasDecl(listFab, /right:\s*24rpx;/)
+    && hasAnyDecl(listFab, [
+      /background:\s*rgba\(255,\s*254,\s*250,\s*0\.96\);/,
+      /background:\s*rgba\(255,\s*255,\s*255,\s*0\.96\);/
+    ]),
   'WXSS .list-fab should be a compact top-right cover-view list button above the native map'
 );
 
@@ -142,6 +183,51 @@ expect(
   ]),
   'WXSS .list-fab-line should center the label and count on one aligned text line'
 );
+
+expect(selectedCard, 'WXSS missing .selected-card rule');
+expect(
+  hasEveryDecl(selectedCard, [
+    /position:\s*absolute;/,
+    /bottom:\s*calc\(244rpx/,
+    /z-index:\s*7;/,
+    /background:\s*rgba\(255,\s*255,\s*255,\s*0\.98\);/
+  ]),
+  'WXSS .selected-card should be a cover-view layer above the map tools without covering them'
+);
+expect(selectedHead, 'WXSS missing .selected-head rule');
+expect(
+  hasEveryDecl(selectedHead, [
+    /display:\s*flex;/,
+    /align-items:\s*flex-start;/,
+    /gap:\s*16rpx;/
+  ]),
+  'WXSS .selected-head should use cover-view-safe flex layout'
+);
+expect(selectedDetail, 'WXSS missing .selected-detail rule');
+expect(hasDecl(selectedDetail, /line-height:\s*76rpx;/), 'WXSS .selected-detail should be tappable without relying on button layout');
+expect(selectedClose, 'WXSS missing .selected-close rule');
+expect(hasDecl(selectedClose, /line-height:\s*52rpx;/), 'WXSS .selected-close should be tappable without relying on button layout');
+
+const coverViewCriticalRules = [
+  ['.map-tool-row', mapToolRow],
+  ['.map-tool-button', mapToolButton],
+  ['.discover-tool-button', discoverToolButton],
+  ['.list-fab', listFab],
+  ['.list-fab-line', listFabLine],
+  ['.diagnostic-panel', diagnosticPanel],
+  ['.diagnostic-title', diagnosticTitle],
+  ['.diagnostic-action', diagnosticAction],
+  ['.selected-card', selectedCard],
+  ['.selected-head', selectedHead],
+  ['.selected-tag', selectedTag],
+  ['.selected-detail', selectedDetail],
+  ['.selected-close', selectedClose]
+];
+
+for (const [selector, rule] of coverViewCriticalRules) {
+  expect(rule, `WXSS missing ${selector} rule`);
+  expect(!/var\(/.test(rule), `WXSS ${selector} should not use CSS variables because it styles cover-view over the native map`);
+}
 
 expect(listOpenDrawer, 'WXSS missing .map-page.list-open .list-drawer rule');
 expect(
@@ -181,9 +267,9 @@ expect(postMain, 'WXSS missing .post-main rule');
 expect(
   hasEveryDecl(postMain, [
     /display:\s*grid;/,
-    /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+48rpx;/,
-    /gap:\s*16rpx;/
-  ]),
+    /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+48rpx;/
+  ])
+    && hasAnyDecl(postMain, [/gap:\s*16rpx;/, /gap:\s*var\(--space-4\);/]),
   'WXSS .post-main should reserve a fixed lightweight detail column without squeezing text'
 );
 
@@ -210,9 +296,9 @@ expect(
   hasEveryDecl(postTitleRow, [
     /display:\s*flex;/,
     /flex-wrap:\s*wrap;/,
-    /gap:\s*10rpx;/,
     /min-width:\s*0;/
-  ]),
+  ])
+    && hasAnyDecl(postTitleRow, [/gap:\s*10rpx;/, /gap:\s*var\(--space-2\);/]),
   'WXSS .post-title-row should wrap title and tags without horizontal overflow'
 );
 
@@ -229,9 +315,9 @@ expect(
   hasEveryDecl(postInlineTags, [
     /display:\s*inline-flex;/,
     /flex-wrap:\s*wrap;/,
-    /gap:\s*8rpx;/,
     /min-width:\s*0;/
-  ]),
+  ])
+    && hasAnyDecl(postInlineTags, [/gap:\s*8rpx;/, /gap:\s*var\(--space-2\);/]),
   'WXSS .post-inline-tags should wrap next to the title without forcing overflow'
 );
 
@@ -254,9 +340,9 @@ expect(
     /display:\s*flex;/,
     /align-items:\s*center;/,
     /justify-content:\s*space-between;/,
-    /gap:\s*20rpx;/,
     /line-height:\s*1\.35;/
-  ]),
+  ])
+    && hasAnyDecl(postFooter, [/gap:\s*20rpx;/, /gap:\s*var\(--space-5\);/]),
   'WXSS .post-footer should keep left stats and right meta in a constrained two-sided layout'
 );
 
@@ -265,9 +351,9 @@ expect(
   hasEveryDecl(postCounts, [
     /display:\s*flex;/,
     /flex-wrap:\s*wrap;/,
-    /gap:\s*16rpx;/,
     /min-width:\s*0;/
-  ]),
+  ])
+    && hasAnyDecl(postCounts, [/gap:\s*16rpx;/, /gap:\s*var\(--space-4\);/]),
   'WXSS .post-counts should wrap lightweight stats without blocking the right meta'
 );
 

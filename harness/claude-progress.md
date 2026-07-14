@@ -1350,3 +1350,57 @@
 - 更新过的文件或工件：`.github/workflows/readiness.yml`，`.gitignore`，`package.json`，`package-lock.json`，`cloudfunctions/getMyRole/index.js`，`pages/me/me-state.js`，`pages/my-posts/my-posts.js`，`pages/activities/activities.js`，`harness/claude-progress.md`，忽略的本地 `.gstack/security-reports/2026-07-02T13-12-28Z-security.json`
 - 已知风险或未解决问题：没有执行真实 WeChat DevTools/真机 UI 和性能体感验收；readiness 仍报告 9420 service port blocked / connection refused。未读取全局 AI skills/hooks，因为这会超出仓库范围；也未做 CloudBase 线上数据库权限 readback
 - 下一步最佳动作：恢复 WeChat DevTools service port 后，做发布/地图/详情/管理/个人页真实 smoke；如果要进一步提升安全置信度，再做 CloudBase 线上集合权限 readback 和全局 agent skill/hook 扫描
+
+### Session 098MainDirtyStyleFix
+
+- 日期：2026-07-09
+- 分支：`main`
+- 工作区：`/Users/bytedance/git/x`
+- 本轮目标：按用户澄清，review 并修复当前 `main` 工作区未提交样式改动引入的交互和样式回归
+- 根因：本地 dirty 样式刷新把地图原生 map 上方的 `cover-view` 浮层改成依赖 CSS 变量，而当前自定义 tabBar 注释和历史问题都表明 `cover-view` 样式支持更受限；个人页保留了空的 `profile-grid` 装饰节点，但对应绝对定位 CSS 已被删除，导致它会作为普通 grid 子项挤错头像/昵称/操作按钮；全局标题引入负字距，不适合小程序中文窄屏布局
+- 已完成：地图列表入口、定位/找一找工具、诊断面板和选中任务卡的关键 `cover-view` 样式改回硬编码值，并扩展 `scripts/check-map-list-resilience.mjs` 禁止这些原生覆盖层重新使用 `var(...)`；移除 `pages/me/me.wxml` 中残留的 `profile-grid`；把全局 `.title` 的 `letter-spacing` 改回 `0`；`scripts/check-devtools-readiness.mjs` 增加个人页残留节点和负字距回归检查；`DESIGN_SYSTEM.md` 记录普通 WXSS 用 token、原生覆盖层用硬编码值的例外
+- 运行过的验证：`bash harness/init.sh`；`node --check scripts/check-map-list-resilience.mjs`；`node --check scripts/check-devtools-readiness.mjs`；`node --no-warnings scripts/check-map-list-resilience.mjs`；`node --no-warnings scripts/check-devtools-readiness.mjs`；WeChat DevTools 本地 `wcc` 全量编译 WXML；WeChat DevTools 本地 `wcsc -lc` 全量编译 WXSS；`git diff --check`；`node scripts/check-json.mjs`；`node harness/check-harness.mjs`；最终再次 `bash harness/init.sh`
+- 已记录证据：地图列表静态 guard 输出 `Map list resilience checks passed.`；readiness 输出 `DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；WCC/WCSC 均退出 0；`git diff --check` 无输出；JSON 检查输出 `Checked 11 JSON files.`；harness 输出 `Harness OK: 6 features checked.`；最终 `bash harness/init.sh` 输出 `Harness init complete.`
+- 已知风险或未解决问题：当前环境没有 `npm`，所以 `npm run check` 无法直接执行；已分别执行其对应的 JSON、harness 和 readiness 子检查。DevTools service port 9420 仍为 blocked / connect_refused，因此本轮没有真实 WeChat DevTools/真机视觉和点击验收，不能写作 UI passed evidence。
+- 下一步最佳动作：在 WeChat DevTools service port 恢复后，重点手测地图页 `列表 N`、定位/找一找、marker 选中卡详情/关闭、打开抽屉，以及我的页头像/昵称/反馈或登录按钮是否仍在同一行布局内
+
+### Session 099MainDirtyUiDevToolsFix
+
+- 日期：2026-07-10
+- 分支：`main`
+- 工作区：`/Users/bytedance/git/x`
+- 本轮目标：继续排查并修复当前 `main` 未提交 UI 刷新中的可复现样式和交互问题，并补真实 DevTools 页面级证据
+- 根因与修复：详情页仍保留空的 `hero-grid` 装饰节点，但本轮 dirty WXSS 已删除对应绝对定位规则；该节点因此成为 `.hero.stack` 的普通 flex 子项，额外插入 `20rpx` 间距。已删除该节点，并在 `scripts/check-devtools-readiness.mjs` 增加回归断言；保留上一轮地图 `cover-view` 硬编码、个人页 `profile-grid` 删除和标题零字距修复
+- DevTools 实测：使用 WeChat DevTools Stable `v2.01.2510290`、基础库 `3.15.2` 直接打开 `/Users/bytedance/git/x`；验证分享详情页、回首页后地图列表展开/收起、地图瓦片与选中任务卡、发布页滚动到底部、管理页异步数据加载、个人页布局；修复后重新从地图选中卡进入详情页，Hero 首屏间距恢复，未执行发布、评论、信任动作、隐藏或关闭等数据变更
+- 运行过的验证：`node --check scripts/check-devtools-readiness.mjs`；`node --no-warnings scripts/check-map-list-resilience.mjs`；`node --no-warnings scripts/check-devtools-readiness.mjs`；WeChat DevTools 本地 `wcc` 全量编译 WXML；WeChat DevTools 本地 `wcsc -lc` 全量编译 WXSS；`node scripts/check-json.mjs`；`node harness/check-harness.mjs`；`git diff --check`；`npm run check`；最终 `bash harness/init.sh`
+- 已记录证据：地图 guard 输出 `Map list resilience checks passed.`；readiness 输出 `DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；WCC/WCSC 均退出 0；页面截图与 accessibility tree 均确认详情、地图、发布、管理、个人页有可见内容且主要布局不互相遮挡
+- 已知风险或未解决问题：DevTools 控制台仍显示既有 `WAServiceMainContext` `Error: timeout`，service port `9420` 仍为 disabled/connect_refused；页面可直接在 GUI 中操作，但 CLI smoke 仍 blocked。未执行真机、安全区多机型、系统分享菜单、定位授权正反分支或会改变数据的提交/处置流程，因此不标记完整 UI/功能通过
+- 下一步最佳动作：启用 DevTools Service Port 后补自动 smoke，并在真机覆盖定位授权、键盘、系统分享菜单和一条完整发布/评论/处置闭环
+
+### Session 100MapViewportEdges
+
+- 日期：2026-07-10
+- 分支：`main`
+- 工作区：`/Users/bytedance/git/x`
+- 本轮目标：按用户截图修复首页顶部绿色空白和自定义 tabBar 底部边缘透出地图
+- 根因与修复：`.task-map` 原先是普通流中的 `height: 100vh`，没有显式贴住页面顶部且继续延伸到自定义 tabBar 后方；`.map-page` 同时使用绿色背景，导致原生地图合成边界出现时顶部显示绿色空区、底部设备圆角露出地图。现将 `.map-page` 固定为 `height: 100vh` 和白色兜底背景，将 `.task-map` 绝对定位到 `top: 0; left: 0`，高度改为 `calc(100vh - 116rpx - env(safe-area-inset-bottom))`，列表展开态仍保持 `38vh`
+- TDD 证据：先扩展 `scripts/check-map-list-resilience.mjs` 要求固定白色地图视口和明确的地图上下边界；首次运行按预期失败，分别报告 `.map-page should provide a fixed white viewport` 与 `.task-map should start at the top and stop above the custom tabBar`；修改 WXSS 后同一检查通过
+- DevTools 实测：在 WeChat DevTools Stable `v2.01.2510290` 的 iPhone 12/13 模拟器中，修复前复现导航栏下方绿色空白；热更新后地图瓦片紧贴导航栏下沿，地图在 tabBar 顶部结束，底部圆角外只显示白色兜底；点击 `列表 6` 后抽屉正常展开，点击 `收起` 后恢复折叠态
+- 运行过的验证：`bash harness/init.sh`；`node --check scripts/check-map-list-resilience.mjs`；`node --no-warnings scripts/check-map-list-resilience.mjs`；`node --no-warnings harness/check-map-feed.mjs`；WeChat DevTools 本地 `wcc` 全量编译 WXML；WeChat DevTools 本地 `wcsc -lc` 全量编译 WXSS；`npm run check`；`node scripts/check-json.mjs`；`node harness/check-harness.mjs`；`git diff --check`；最终 `bash harness/init.sh`
+- 已记录证据：地图 resilience 输出 `Map list resilience checks passed.`；map feed 输出 `Map feed checks passed.`；WCC/WCSC 退出 0；DevTools 修复后截图与 accessibility tree 均确认地图首屏、列表入口和展开抽屉有可见内容
+- 已知风险或未解决问题：DevTools 仍保留既有 `WAServiceMainContext Error: timeout`，Service Port `9420` 仍 disabled/connect_refused；本轮没有真机覆盖其他刘海/安全区尺寸，因此不标记整个地图功能 passing
+- 下一步最佳动作：在至少一台真机和一台不同安全区模拟器确认地图顶部、tabBar 底部、列表抽屉和定位按钮边界一致
+
+### Session 101PublishDuplicateTabBar
+
+- 日期：2026-07-10
+- 分支：`main`
+- 工作区：`/Users/bytedance/git/x`
+- 本轮目标：按用户截图修复发布页上滑后出现两套底部 tabBar
+- 根因与修复：自定义 tabBar 整体使用固定 `cover-view/cover-image` 原生覆盖层；发布页滚动时该覆盖层会留下一个无文字的旧合成帧，形成上下两套图标。上一轮已经让原生地图在 tabBar 上方结束，因此 tabBar 不再需要覆盖地图；现将 `custom-tab-bar/index.wxml` 全部改为普通 `view/image`，保持原绑定、图标、文字和 active 指示条不变，并同步更新 WXSS 注释与设计系统约束
+- TDD 证据：先在 `scripts/check-devtools-readiness.mjs` 加入 tabBar 不得包含 `cover-view/cover-image`、必须保留单一普通视图 shell 的断言；首次运行按预期失败，错误为 `Custom tabBar should use normal view/image nodes; fixed cover nodes can leave duplicate native-layer frames while a page scrolls.`；结构替换后 readiness 通过
+- DevTools 实测：在 WeChat DevTools Stable `v2.01.2510290` 的 iPhone 12/13 模拟器中进入发布页，连续滚动和多次 `Page_Down` 后，active publish Webview 只包含一组 `地图/发布/管理/我的`，截图只显示一个底部 dock；切回地图页后地图瓦片和普通视图 tabBar 同时可见，没有被原生地图遮挡
+- 运行过的验证：`bash harness/init.sh`；`node --check scripts/check-devtools-readiness.mjs`；`node --no-warnings scripts/check-devtools-readiness.mjs`；WeChat DevTools 本地 `wcc` 全量编译 WXML；WeChat DevTools 本地 `wcsc -lc` 全量编译 WXSS；`npm run check`；`node scripts/check-json.mjs`；`node harness/check-harness.mjs`；`git diff --check`；最终 `bash harness/init.sh`
+- 已记录证据：readiness 输出 `DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；WCC/WCSC 退出 0；发布页滚动截图和 accessibility tree 均确认单 tabBar；地图页截图确认普通 tabBar 仍可见
+- 已知风险或未解决问题：DevTools 仍有既有 `WAServiceMainContext Error: timeout`，Service Port `9420` 仍 disabled/connect_refused；未在真机做快速连续滑动和安全区复测，因此不标记发布功能整体 passing
+- 下一步最佳动作：在真机连续快速上下滑发布页，并切换四个 tab，确认没有重复 dock、点击失效或安全区抖动

@@ -1,12 +1,14 @@
-<cover-view class="tab-shell">
-  <cover-view
+<view class="tab-shell">
+  <view
     wx:for="{{tabs}}"
     wx:key="key"
     class="tab-item {{selectedPath === item.pagePath ? 'active' : ''}}"
     data-path="{{item.pagePath}}"
     bindtap="switchTab"
   >
-    <cover-image class="tab-icon" src="{{selectedPath === item.pagePath ? item.selectedIconPath : item.iconPath}}" />
-    <cover-view class="tab-text">{{item.text}}</cover-view>
-  </cover-view>
-</cover-view>
+    <!-- 只渲染选中项的指示条，避免透明节点参与固定层布局。 -->
+    <view wx:if="{{selectedPath === item.pagePath}}" class="tab-indicator"></view>
+    <image class="tab-icon" src="{{selectedPath === item.pagePath ? item.selectedIconPath : item.iconPath}}" mode="aspectFit" />
+    <view class="tab-text" style="color: {{selectedPath === item.pagePath ? '#0F766E' : '#6B7280'}};">{{item.text}}</view>
+  </view>
+</view>

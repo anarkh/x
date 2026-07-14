@@ -6,7 +6,6 @@
 
 <view wx:elif="{{post}}" class="page stack">
   <view class="panel hero stack">
-    <view class="hero-grid"></view>
     <view class="hero-kicker">附近任务</view>
     <view class="row between">
       <view class="row hero-tags">
@@ -45,7 +44,7 @@
     </view>
   </view>
 
-  <view wx:if="{{shareReceiverGuide}}" class="panel share-receiver {{shareReceiverGuide.tone}}">
+  <view wx:if="{{shareReceiverGuide}}" class="panel share-receiver relay-panel {{shareReceiverGuide.tone}}">
     <view class="share-receiver-head">
       <view class="share-receiver-kicker">{{shareReceiverGuide.kicker}}</view>
       <view class="section-title">{{shareReceiverGuide.title}}</view>
@@ -71,7 +70,7 @@
     </view>
   </view>
 
-  <view wx:if="{{receiverConversionPrompt}}" class="panel receiver-conversion {{receiverConversionPrompt.tone}}">
+  <view wx:if="{{receiverConversionPrompt}}" class="panel receiver-conversion relay-panel {{receiverConversionPrompt.tone}}">
     <view class="receiver-conversion-head">
       <view class="receiver-conversion-kicker">{{receiverConversionPrompt.kicker}}</view>
       <view class="receiver-conversion-title">{{receiverConversionPrompt.title}}</view>
@@ -108,7 +107,7 @@
     </view>
   </view>
 
-  <view wx:if="{{showPublishSuccess && publishSpreadPlan}}" class="panel publish-spread {{publishSpreadPlan.tone}}">
+  <view wx:if="{{showPublishSuccess && publishSpreadPlan}}" class="panel publish-spread relay-panel {{publishSpreadPlan.tone}}">
     <view class="spread-head">
       <view class="spread-kicker">已发布到{{appInfo.shortName}}</view>
       <view class="spread-title">{{publishSpreadPlan.title}}</view>
@@ -171,7 +170,7 @@
     <button class="primary-button resolve-button" loading="{{resolving}}" disabled="{{resolving}}" bindtap="resolve">{{resolving ? '关闭中' : post.resolveText}}</button>
   </view>
 
-  <view wx:if="{{actionRelayPrompt}}" class="panel comment-relay action-relay {{actionRelayPrompt.tone}}">
+  <view wx:if="{{actionRelayPrompt}}" class="panel comment-relay action-relay relay-panel {{actionRelayPrompt.tone}}">
     <view class="comment-relay-head">
       <view class="comment-relay-kicker">{{actionRelayPrompt.kicker}}</view>
       <view class="section-title">{{actionRelayPrompt.title}}</view>
@@ -189,7 +188,7 @@
     </view>
   </view>
 
-  <view wx:if="{{commentRelayPrompt}}" class="panel comment-relay {{commentRelayPrompt.tone}}">
+  <view wx:if="{{commentRelayPrompt}}" class="panel comment-relay relay-panel {{commentRelayPrompt.tone}}">
     <view class="comment-relay-head">
       <view class="comment-relay-kicker">{{commentRelayPrompt.kicker}}</view>
       <view class="section-title">{{commentRelayPrompt.title}}</view>
