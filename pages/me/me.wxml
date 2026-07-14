@@ -1,6 +1,5 @@
 <view class="page me-page stack">
   <view class="profile-panel">
-    <view class="profile-grid"></view>
     <block wx:if="{{!isGuest}}">
       <button wx:if="{{profileNeedsSetup}}" class="avatar-button" open-type="chooseAvatar" bindtap="revealAdminLogin" bindchooseavatar="onChooseAvatar" bindlongpress="revealAdminLogin">
         <image wx:if="{{user.avatarUrl}}" class="avatar avatar-image" src="{{user.avatarUrl}}" mode="aspectFill" />

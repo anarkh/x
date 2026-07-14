@@ -36,26 +36,24 @@
     </cover-view>
   </cover-view>
 
-  <block wx:if="{{selectedPost}}">
-    <view wx:if="{{!showList}}" class="selected-card panel">
-      <view class="selected-head {{selectedPost.coverImage ? 'with-thumb' : ''}}">
-        <view class="selected-main">
-          <view class="row selected-tags">
-            <text class="tag">{{selectedPost.categoryText}}</text>
-            <text wx:if="{{selectedPost.intentText}}" class="tag neutral">{{selectedPost.intentText}}</text>
-            <text wx:if="{{selectedPost.status !== 'active'}}" class="tag {{selectedPost.status === 'stale' ? 'warn' : ''}} {{selectedPost.status === 'resolved' ? 'done' : ''}} {{selectedPost.status === 'expired' ? 'neutral' : ''}}">{{selectedPost.statusText}}</text>
-          </view>
-          <view class="selected-title">{{selectedPost.title}}</view>
-          <view class="selected-meta">{{selectedPost.placeName}} · {{selectedPost.distanceText}} · {{selectedPost.confirmationText}}</view>
-        </view>
-        <image wx:if="{{selectedPost.coverImage}}" class="selected-thumb" src="{{selectedPost.coverImage}}" mode="aspectFill" lazy-load="{{true}}" />
-        <button class="selected-close" aria-label="收起" bindtap="clearSelectedPost">×</button>
-      </view>
-      <view class="selected-actions">
-        <button class="selected-detail" data-id="{{selectedPost.id}}" bindtap="openDetail">详情</button>
-      </view>
-    </view>
-  </block>
+  <cover-view wx:if="{{selectedPost && !showList}}" class="selected-card">
+    <cover-view class="selected-head {{selectedPost.coverImage ? 'with-thumb' : ''}}">
+      <cover-view class="selected-main">
+        <cover-view class="selected-tags">
+          <cover-view class="selected-tag">{{selectedPost.categoryText}}</cover-view>
+          <cover-view wx:if="{{selectedPost.intentText}}" class="selected-tag neutral">{{selectedPost.intentText}}</cover-view>
+          <cover-view wx:if="{{selectedPost.status !== 'active'}}" class="selected-tag {{selectedPost.status === 'stale' ? 'warn' : ''}} {{selectedPost.status === 'resolved' ? 'done' : ''}} {{selectedPost.status === 'expired' ? 'neutral' : ''}}">{{selectedPost.statusText}}</cover-view>
+        </cover-view>
+        <cover-view class="selected-title">{{selectedPost.title}}</cover-view>
+        <cover-view class="selected-meta">{{selectedPost.placeName}} · {{selectedPost.distanceText}} · {{selectedPost.confirmationText}}</cover-view>
+      </cover-view>
+      <cover-image wx:if="{{selectedPost.coverImage}}" class="selected-thumb" src="{{selectedPost.coverImage}}" mode="aspectFill" />
+      <cover-view class="selected-close" aria-label="收起" bindtap="clearSelectedPost">×</cover-view>
+    </cover-view>
+    <cover-view class="selected-actions">
+      <cover-view class="selected-detail" data-id="{{selectedPost.id}}" bindtap="openDetail">详情</cover-view>
+    </cover-view>
+  </cover-view>
 
   <view wx:if="{{showList}}" class="drawer-mask" bindtap="hideList"></view>
   <view wx:if="{{showList}}" class="list-drawer open">

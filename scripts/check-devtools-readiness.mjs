@@ -217,6 +217,8 @@ function runCheck(scriptPath, label, options = {}) {
 function runServiceSimplificationCheck() {
   const publishWxml = readProjectFile('pages/publish/publish.wxml');
   const publishWxss = readProjectFile('pages/publish/publish.wxss');
+  const customTabWxml = readProjectFile('custom-tab-bar/index.wxml');
+  const appWxss = readProjectFile('app.wxss');
   const mapJs = readProjectFile('pages/map/map.js');
   const mapWxml = readProjectFile('pages/map/map.wxml');
   const mapWxss = readProjectFile('pages/map/map.wxss');
@@ -235,6 +237,8 @@ function runServiceSimplificationCheck() {
   const combined = [
     publishWxml,
     publishWxss,
+    customTabWxml,
+    appWxss,
     mapJs,
     mapWxml,
     mapWxss,
@@ -296,6 +300,32 @@ function runServiceSimplificationCheck() {
   for (const [label, text, pattern] of requiredFunctionalPatterns) {
     assert.match(text, pattern, `Simplification should keep ${label}.`);
   }
+
+  assert.doesNotMatch(
+    meWxml,
+    /class="profile-grid"/,
+    'Profile header should not keep the removed decorative profile-grid as a normal grid child.'
+  );
+  assert.doesNotMatch(
+    detailWxml,
+    /class="hero-grid"/,
+    'Detail hero should not keep the removed decorative hero-grid as a normal stack child.'
+  );
+  assert.doesNotMatch(
+    customTabWxml,
+    /<cover-(?:view|image)\b/,
+    'Custom tabBar should use normal view/image nodes; fixed cover nodes can leave duplicate native-layer frames while a page scrolls.'
+  );
+  assert.match(
+    customTabWxml,
+    /<view class="tab-shell">[\s\S]*wx:for="\{\{tabs\}\}"[\s\S]*<image class="tab-icon"/,
+    'Custom tabBar should keep one normal-view shell with the existing tab loop and icon.'
+  );
+  assert.doesNotMatch(
+    appWxss,
+    /letter-spacing:\s*-\d/,
+    'Global typography should not use negative letter spacing; narrow Chinese text should keep letter-spacing at 0.'
+  );
 
   console.log('Service simplification checks passed.');
 }

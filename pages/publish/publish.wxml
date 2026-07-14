@@ -5,7 +5,7 @@
     <view class="muted">发布到{{appInfo.shortName}}，自动使用你的当前位置</view>
   </view>
 
-  <view class="form-card stack">
+  <view class="form-card panel stack">
     <view wx:if="{{isGuest}}" class="login-notice">
       <view class="notice-title">登录后才能发布</view>
       <view class="muted">发布时会记录你的用户身份，方便在“我的发布”里管理任务。</view>
@@ -17,13 +17,13 @@
       </view>
       <view class="field">
         <view class="label">标题</view>
-        <input class="input" maxlength="32" placeholder="{{activeGuide.titlePlaceholder}}" value="{{form.title}}" data-field="title" bindinput="onInput" />
+        <input class="input form-field" maxlength="32" placeholder="{{activeGuide.titlePlaceholder}}" value="{{form.title}}" data-field="title" bindinput="onInput" />
         <view class="field-meta">{{form.title.length}}/32</view>
       </view>
 
       <view class="field">
         <view class="label">详情</view>
-        <textarea class="textarea" maxlength="180" placeholder="{{activeGuide.bodyPlaceholder}}" value="{{form.body}}" data-field="body" bindinput="onInput" />
+        <textarea class="textarea form-field" maxlength="180" placeholder="{{activeGuide.bodyPlaceholder}}" value="{{form.body}}" data-field="body" bindinput="onInput" />
         <view class="field-meta">{{form.body.length}}/180</view>
       </view>
 
@@ -90,7 +90,7 @@
 
       <view class="field">
         <view class="label">地点补充</view>
-        <input class="input" maxlength="40" placeholder="{{activeGuide.placePlaceholder}}" value="{{form.placeName}}" data-field="placeName" bindinput="onInput" />
+        <input class="input form-field" maxlength="40" placeholder="{{activeGuide.placePlaceholder}}" value="{{form.placeName}}" data-field="placeName" bindinput="onInput" />
       </view>
 
       <view class="field">

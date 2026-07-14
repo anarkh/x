@@ -1,11 +1,103 @@
+/* ============================================================
+   Design Tokens — 街区任务 (Modern Minimal)
+   所有颜色/尺寸/阴影统一在这里定义，组件类通过 var() 引用
+   ============================================================ */
 page {
+  /* ---- 背景与表面 ---- */
+  --bg: #F7F8FA;
+  --surface: #FFFFFF;
+  --surface-muted: #F2F3F5;
+  --surface-neutral: #F2F3F5;
+  --field-bg: #F7F8FA;
+  --primary-surface: #F0FDFA;
+
+  /* ---- 深绿（地图/导航/个人页） ---- */
+  --primary-deep: #0F766E;
+
+  /* ---- 文字 ---- */
+  --text-strong: #1A1A1A;
+  --text-normal: #374151;
+  --text-muted: #6B7280;
+  --text-secondary: #4B5563;
+  --primary-text: #0F766E;
+
+  /* ---- 边框 ---- */
+  --border: #E5E7EB;
+  --border-soft: #E5E7EB;
+  --border-strong: #D1D5DB;
+  --border-focus: rgba(15, 118, 110, 0.3);
+  --divider: #F0F1F3;
+
+  /* ---- Relay 面板边框色 ---- */
+  --relay-border-good: rgba(15, 118, 110, 0.15);
+  --relay-border-warn: rgba(217, 119, 6, 0.2);
+  --relay-border-danger: rgba(220, 38, 38, 0.18);
+  --relay-border-done: rgba(4, 120, 87, 0.15);
+
+  /* ---- 品牌色 ---- */
+  --primary: #0F766E;
+  --primary-dark: #0D655E;
+  --accent: #EA580C;
+  --accent-dark: #C2410C;
+
+  /* ---- 语义色 ---- */
+  --warning: #D97706;
+  --warning-text: #B45309;
+  --warning-text-alt: #92400E;
+  --danger: #DC2626;
+  --success-bg: #ECFDF5;
+  --warning-bg: #FFFBEB;
+  --danger-bg: #FEF2F2;
+  --done-text: #047857;
+
+  /* ---- 字号（收敛到 6 档） ---- */
+  --fs-display: 44rpx;
+  --fs-title: 42rpx;
+  --fs-section: 32rpx;
+  --fs-body: 28rpx;
+  --fs-label: 24rpx;
+  --fs-meta: 22rpx;
+
+  /* ---- 字重 ---- */
+  --fw-black: 800;
+  --fw-bold: 600;
+  --fw-regular: 400;
+
+  /* ---- 圆角（更小更精确） ---- */
+  --radius-sm: 10rpx;
+  --radius-md: 12rpx;
+  --radius-lg: 14rpx;
+  --radius-pill: 999rpx;
+
+  /* ---- 间距（4rpx 基准） ---- */
+  --space-1: 4rpx;
+  --space-2: 8rpx;
+  --space-3: 12rpx;
+  --space-4: 16rpx;
+  --space-5: 20rpx;
+  --space-6: 24rpx;
+  --space-7: 28rpx;
+  --space-8: 32rpx;
+
+  /* ---- Elevation（极轻） ---- */
+  --shadow-card: 0 1rpx 3rpx rgba(0, 0, 0, 0.04);
+  --shadow-raised: 0 2rpx 8rpx rgba(0, 0, 0, 0.06), 0 1rpx 2rpx rgba(0, 0, 0, 0.04);
+  --shadow-dock: 0 -1rpx 3rpx rgba(0, 0, 0, 0.04);
+  --shadow-primary: 0 2rpx 6rpx rgba(15, 118, 110, 0.15);
+  --shadow-accent: 0 2rpx 6rpx rgba(234, 88, 12, 0.15);
+
+  /* ---- 基础 ---- */
   min-height: 100%;
-  background: #f4f1ea;
-  color: #14211d;
+  background: var(--bg);
+  color: var(--text-strong);
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 28rpx;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
 }
 
+/* ============================================================
+   Reset
+   ============================================================ */
 button {
   display: flex;
   align-items: center;
@@ -27,20 +119,20 @@ button::after {
   border: 0;
 }
 
+/* ============================================================
+   布局工具类
+   ============================================================ */
 .page {
   min-height: 100vh;
   box-sizing: border-box;
-  padding: 32rpx 28rpx;
-  background:
-    linear-gradient(180deg, rgba(31, 102, 88, 0.12), rgba(244, 241, 234, 0) 300rpx),
-    linear-gradient(135deg, rgba(215, 103, 63, 0.08), rgba(244, 241, 234, 0) 380rpx),
-    #f4f1ea;
+  padding: var(--space-8) var(--space-7);
+  background: var(--bg);
 }
 
 .stack {
   display: flex;
   flex-direction: column;
-  gap: 20rpx;
+  gap: var(--space-5);
 }
 
 .row {
@@ -52,85 +144,91 @@ button::after {
   justify-content: space-between;
 }
 
+/* ============================================================
+   面板 / 卡片
+   ============================================================ */
 .panel {
-  background: #fffefa;
-  border: 1rpx solid rgba(31, 63, 52, 0.12);
-  border-radius: 16rpx;
-  box-shadow: 0 12rpx 32rpx rgba(23, 32, 29, 0.07);
+  background: var(--surface);
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
+/* ============================================================
+   文字
+   ============================================================ */
 .muted {
-  color: #697970;
-  font-size: 24rpx;
+  color: var(--text-muted);
+  font-size: var(--fs-label);
   line-height: 1.5;
 }
 
 .title {
-  color: #14211d;
-  font-size: 42rpx;
-  font-weight: 900;
+  color: var(--text-strong);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-black);
   line-height: 1.15;
   letter-spacing: 0;
 }
 
 .section-title {
-  color: #14211d;
-  font-size: 32rpx;
-  font-weight: 900;
+  color: var(--text-strong);
+  font-size: var(--fs-section);
+  font-weight: var(--fw-black);
   line-height: 1.25;
 }
 
+/* ============================================================
+   标签 / Tag
+   ============================================================ */
 .tag {
   display: inline-flex;
   align-items: center;
-  min-height: 46rpx;
-  padding: 0 18rpx;
-  border: 1rpx solid rgba(31, 102, 88, 0.16);
-  border-radius: 999rpx;
-  background: #eaf4ef;
-  color: #1b5f52;
-  font-size: 22rpx;
-  font-weight: 800;
+  min-height: 40rpx;
+  padding: 0 16rpx;
+  border-radius: var(--radius-pill);
+  background: var(--primary-surface);
+  color: var(--primary-text);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
 }
 
 .tag.warn {
-  border-color: rgba(185, 121, 31, 0.2);
-  background: #fff2da;
-  color: #8a560c;
+  background: var(--warning-bg);
+  color: var(--warning-text-alt);
 }
 
 .tag.danger {
-  border-color: rgba(178, 54, 39, 0.18);
-  background: #ffe9e2;
-  color: #a73527;
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 
 .tag.done {
-  border-color: rgba(31, 102, 88, 0.18);
-  background: #e4f0e9;
-  color: #28584e;
+  background: var(--success-bg);
+  color: var(--done-text);
 }
 
 .tag.neutral {
-  border-color: rgba(102, 115, 109, 0.18);
-  background: #f0eee7;
-  color: #697970;
+  background: var(--surface-muted);
+  color: var(--text-muted);
 }
 
+/* ============================================================
+   按钮
+   ============================================================ */
 .primary-button,
 .secondary-button {
   width: 100%;
-  height: 92rpx;
-  border-radius: 16rpx;
-  font-weight: 900;
-  font-size: 30rpx;
-  transition: opacity 160ms ease, transform 160ms ease;
+  height: 88rpx;
+  border-radius: var(--radius-md);
+  font-weight: var(--fw-bold);
+  font-size: 28rpx;
+  transition: opacity 160ms ease;
 }
 
 .primary-button {
   color: #ffffff;
-  background: linear-gradient(135deg, #143e37, #25705f);
-  box-shadow: 0 18rpx 34rpx rgba(31, 102, 88, 0.24);
+  background: var(--primary);
+  box-shadow: var(--shadow-primary);
 }
 
 .primary-button:active,
@@ -140,63 +238,366 @@ button::after {
 }
 
 .secondary-button {
-  border: 1rpx solid rgba(31, 102, 88, 0.2);
-  color: #1b5f52;
-  background: #eaf4ef;
+  border: 1rpx solid var(--border);
+  color: var(--text-strong);
+  background: var(--surface);
 }
 
 .ghost-button {
   height: 64rpx;
-  padding: 0 24rpx;
-  border: 1rpx solid rgba(31, 102, 88, 0.18);
-  border-radius: 14rpx;
-  background: rgba(255, 254, 250, 0.88);
-  color: #1b5f52;
+  padding: 0 var(--space-6);
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-secondary);
   font-size: 26rpx;
-  font-weight: 800;
+  font-weight: var(--fw-bold);
 }
 
+/* 统一 disabled 状态 */
 button[disabled] {
-  opacity: 0.56;
+  opacity: 1;
+  background: var(--surface-neutral);
+  color: var(--text-muted);
+  box-shadow: none;
+  border-color: transparent;
 }
 
+/* ============================================================
+   底部操作栏 BottomAction
+   紧贴 tab bar 上方，用圆角顶部 + 向上阴影呈现"浮动面板"感，
+   避免被误认为第二个 tab bar。
+   ============================================================ */
 .bottom-action {
   position: fixed;
   left: 0;
   right: 0;
   bottom: calc(116rpx + env(safe-area-inset-bottom));
   z-index: 60;
-  padding: 18rpx 28rpx 20rpx;
+  padding: 20rpx var(--space-7) var(--space-5);
   box-sizing: border-box;
-  border-top: 1rpx solid rgba(31, 63, 52, 0.1);
-  background: rgba(255, 254, 250, 0.98);
-  box-shadow: 0 -12rpx 34rpx rgba(18, 31, 27, 0.08);
+  background: rgba(255, 255, 255, 0.98);
+  border-radius: 28rpx 28rpx 0 0;
+  box-shadow: 0 -4rpx 20rpx rgba(0, 0, 0, 0.08);
 }
 
 .bottom-action-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 220rpx;
+  grid-template-columns: minmax(0, 1fr) 200rpx;
   gap: 18rpx;
   align-items: center;
 }
 
 .bottom-action-title {
-  color: #14211d;
+  color: var(--text-strong);
   font-size: 26rpx;
-  font-weight: 900;
+  font-weight: var(--fw-bold);
   line-height: 1.25;
 }
 
 .bottom-action-note {
-  margin-top: 6rpx;
-  color: #697970;
-  font-size: 22rpx;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
   line-height: 1.35;
 }
 
 .bottom-action .primary-button {
+  height: 72rpx;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-body);
+}
+
+/* ============================================================
+   空状态 EmptyPanel
+   ============================================================ */
+.empty-panel {
+  padding: 48rpx var(--space-7);
+  text-align: center;
+}
+
+.empty-title {
+  color: var(--text-strong);
+  font-size: 30rpx;
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+}
+
+.empty-body {
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.empty-action {
+  margin-top: var(--space-5);
+  display: inline-block;
+}
+
+/* ============================================================
+   统计面板 StatPanel
+   ============================================================ */
+.stat-panel {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: var(--space-7) 0;
+}
+
+.stat-item {
+  text-align: center;
+  padding: 0 var(--space-3);
+}
+
+.stat-item + .stat-item {
+  border-left: 1rpx solid var(--divider);
+}
+
+.metric {
+  color: var(--text-strong);
+  font-size: var(--fs-display);
+  font-weight: var(--fw-black);
+  line-height: 1.1;
+}
+
+.metric-label {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  line-height: 1.35;
+}
+
+/* ============================================================
+   页面头标识 HeadMark
+   ============================================================ */
+.head-mark {
+  width: 78rpx;
+  height: 78rpx;
+  border-radius: var(--radius-md);
+  background: var(--text-strong);
+  color: #ffffff;
+  font-size: 34rpx;
+  font-weight: var(--fw-black);
+  line-height: 78rpx;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* ============================================================
+   表单字段 FormField
+   ============================================================ */
+.form-field {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--field-bg);
+  color: var(--text-strong);
+  font-size: var(--fs-body);
+}
+
+.form-field:focus,
+.form-field:active {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+/* ============================================================
+   筛选胶囊 FilterChip
+   ============================================================ */
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 56rpx;
+  padding: 0 22rpx;
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--fs-label);
+  font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+
+.filter-chip.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+
+/* ============================================================
+   活动标记 ActivityMark
+   ============================================================ */
+.activity-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 62rpx;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--primary-surface);
+  color: var(--primary-text);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  line-height: 1.3;
+  text-align: center;
+}
+
+.activity-mark.done {
+  background: var(--success-bg);
+  color: var(--done-text);
+}
+
+.activity-mark.warn {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.activity-mark.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* ============================================================
+   分享/转发面板 RelayPanel
+   ============================================================ */
+.relay-panel {
+  position: relative;
+  padding: var(--space-7);
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+/* tone 变体 — 极简风格用细边框区分 */
+.relay-panel.good {
+  border-color: var(--relay-border-good);
+}
+
+.relay-panel.warn {
+  border-color: var(--relay-border-warn);
+}
+
+.relay-panel.danger {
+  border-color: var(--relay-border-danger);
+}
+
+.relay-panel.done {
+  border-color: var(--relay-border-done);
+}
+
+/* kicker 胶囊 */
+.relay-kicker {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38rpx;
+  padding: 0 14rpx;
+  border-radius: var(--radius-pill);
+  background: var(--primary-surface);
+  color: var(--primary-text);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  margin-bottom: var(--space-3);
+}
+
+.relay-panel.warn .relay-kicker {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+
+.relay-panel.danger .relay-kicker {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.relay-panel.done .relay-kicker {
+  background: var(--success-bg);
+  color: var(--done-text);
+}
+
+/* 面板标题 */
+.relay-title {
+  color: var(--text-strong);
+  font-size: var(--fs-section);
+  font-weight: var(--fw-black);
+  line-height: 1.25;
+}
+
+/* 面板正文 */
+.relay-body {
+  margin-top: var(--space-3);
+  color: var(--text-normal);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+}
+
+/* 标签-值行 */
+.relay-rows {
+  margin-top: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.relay-row {
+  display: grid;
+  grid-template-columns: 120rpx minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.relay-row-label {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-bold);
+  line-height: 1.4;
+}
+
+.relay-row-value {
+  color: var(--text-strong);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+
+/* 操作按钮区 */
+.relay-actions {
+  margin-top: var(--space-5);
+  display: flex;
+  gap: var(--space-4);
+}
+
+.relay-actions .primary-button,
+.relay-actions .secondary-button,
+.relay-actions .share-button {
+  flex: 1;
   height: 76rpx;
-  border-radius: 14rpx;
+  font-size: var(--fs-body);
+}
+
+/* 底部备注 */
+.relay-note {
+  margin-top: var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+  line-height: 1.4;
+}
+
+/* accent 分享按钮 */
+.share-button {
+  width: 100%;
+  height: 88rpx;
+  border-radius: var(--radius-md);
+  color: #ffffff;
+  background: var(--accent);
   font-size: 28rpx;
-  box-shadow: 0 12rpx 24rpx rgba(31, 102, 88, 0.2);
+  font-weight: var(--fw-bold);
+  box-shadow: var(--shadow-accent);
+  transition: opacity 160ms ease;
+}
+
+.share-button:active {
+  opacity: 0.76;
 }
