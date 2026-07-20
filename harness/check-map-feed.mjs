@@ -4,12 +4,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { markerFromPost } from '../utils/geo.js';
-import { buildNearbyPreviewPosts } from '../utils/post-presenter.js';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const mapJs = readFileSync(join(rootDir, 'pages/map/map.js'), 'utf8');
 const mapWxml = readFileSync(join(rootDir, 'pages/map/map.wxml'), 'utf8');
 const mapWxss = readFileSync(join(rootDir, 'pages/map/map.wxss'), 'utf8');
+const mapDataStart = mapJs.indexOf('  data: {');
+const mapOnLoadStart = mapJs.indexOf('\n\n  onLoad(');
+assert.notEqual(mapDataStart, -1, 'Map page should define initial data.');
+assert.notEqual(mapOnLoadStart, -1, 'Map page should define onLoad after initial data.');
+const mapDataSource = mapJs.slice(mapDataStart, mapOnLoadStart);
 const discoverNearbyStart = mapJs.indexOf('async discoverNearby()');
 const focusPostStart = mapJs.indexOf('\n\n  focusPost(', discoverNearbyStart);
 assert.notEqual(discoverNearbyStart, -1, 'Map page should define discoverNearby.');
@@ -80,20 +84,7 @@ const posts = [
   }
 ];
 
-const previewPosts = buildNearbyPreviewPosts(posts, 'near_active', 3);
-
-assert.deepEqual(
-  previewPosts.map((post) => post.id),
-  ['near_active', 'stale_middle', 'far_active']
-);
-assert.equal(previewPosts[0].isSelected, true);
-assert.equal(previewPosts[0].browseRank, 1);
-assert.equal(previewPosts[0].browseHint, '最近');
-assert.equal(previewPosts[1].browseHint, '待复核');
-assert.equal(previewPosts[1].previewTitle, '中距离待复核任务标题非常非常...');
-assert(previewPosts[1].previewTitle.length <= 18);
-
-const selectedMarker = markerFromPost(previewPosts[0]);
+const selectedMarker = markerFromPost({ ...posts[2], isSelected: true });
 assert.equal(selectedMarker.callout.bgColor, '#1F6658');
 assert.equal(selectedMarker.callout.color, '#FFFFFF');
 assert.equal(selectedMarker.callout.borderWidth, 2);
@@ -158,27 +149,42 @@ assert.match(
 assert.doesNotMatch(
   mapJs,
   /buildPosts\(center\)[\s\S]*?\.map\(\(post\) => decorateMapPost\(post\)\)/,
-  'buildPosts should not pre-decorate every post before filtering and preview building.'
+  'buildPosts should not pre-decorate every post before filtering.'
 );
 assert.match(
   mapJs,
-  /const viewportPosts = \[\];[\s\S]*?const categoryCounts = \{\};[\s\S]*?let openPostCount = 0;[\s\S]*?posts\.forEach\(\(post\) => \{[\s\S]*?if \(isOpenPost\(post\)\) \{[\s\S]*?openPostCount \+= 1;[\s\S]*?\}[\s\S]*?if \(!isPostInRegion\(post, mapRegion\)\) \{[\s\S]*?return;[\s\S]*?\}[\s\S]*?viewportPosts\.push\(post\);[\s\S]*?categoryCounts\[post\.category\]/,
-  'Map filtering should collect viewport posts, category counts, and open-post count in a single pass.'
+  /const viewportPosts = \[\];[\s\S]*?const categoryCounts = \{\};[\s\S]*?posts\.forEach\(\(post\) => \{[\s\S]*?if \(!isPostInRegion\(post, mapRegion\)\) \{[\s\S]*?return;[\s\S]*?\}[\s\S]*?viewportPosts\.push\(post\);[\s\S]*?categoryCounts\[post\.category\]/,
+  'Map filtering should collect viewport posts and category counts in a single pass.'
 );
 assert.doesNotMatch(
   mapJs,
-  /openPostCount:\s*posts\.filter\(isOpenPost\)\.length/,
-  'Map filtering should not rescan all posts just to compute openPostCount.'
+  /\b(?:nearbyPreviewPosts|openPostCount)\b/,
+  'Map filtering should not compute or transfer presentation fields removed from the current UI.'
+);
+assert.doesNotMatch(
+  mapDataSource,
+  /^\s*posts:\s*\[\],?$/m,
+  'Raw posts are controller state and should not live in Page.data.'
 );
 assert.match(
   mapJs,
-  /nearbyPreviewPosts:\s*buildNearbyPreviewPosts\(baseVisiblePosts,\s*selectedPostId\)/,
-  'NearbyPreview should be built from raw filtered posts so map cards are not decorated twice.'
+  /onLoad\(options = \{\}\) \{[\s\S]*?this\.posts = \[\];[\s\S]*?this\.refresh\(\);/,
+  'Map startup should keep raw posts on the Page instance instead of the view-model bridge.'
+);
+assert.match(
+  mapJs,
+  /applyPostFilters\(posts, activeCategory, mapRegion, options = \{\}\) \{[\s\S]*?this\.posts = posts;/,
+  'Map refreshes should retain raw posts as controller-only instance state.'
 );
 assert.doesNotMatch(
   mapJs,
-  /nearbyPreviewPosts:\s*buildNearbyPreviewPosts\(visiblePosts,\s*selectedPostId\)/,
-  'NearbyPreview should not re-decorate visiblePosts that were already prepared for the list.'
+  /this\.data\.posts|nextData\.posts/,
+  'Map interactions should read raw posts from instance state and never send them through setData.'
+);
+assert.match(
+  mapJs,
+  /onRegionChange\(event\) \{[\s\S]*?if \(!this\.data\.selectedPost && !this\.pendingSelectedPost\) \{[\s\S]*?return;[\s\S]*?\}[\s\S]*?this\.applyPostFilters\(this\.posts, this\.data\.activeCategory, null, \{[\s\S]*?clearSelection: true/,
+  'Ordinary map pans should not rebuild and resend an unchanged feed just to clear an empty selection.'
 );
 assert.match(
   mapJs,

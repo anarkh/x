@@ -12,6 +12,7 @@ project.private.config.json
 .gstack/
 .understand-anything/
 skills-lock.json
+style-comparison.html
 
 # Runtime logs
 log/

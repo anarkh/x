@@ -1404,3 +1404,19 @@
 - 已记录证据：readiness 输出 `DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；WCC/WCSC 退出 0；发布页滚动截图和 accessibility tree 均确认单 tabBar；地图页截图确认普通 tabBar 仍可见
 - 已知风险或未解决问题：DevTools 仍有既有 `WAServiceMainContext Error: timeout`，Service Port `9420` 仍 disabled/connect_refused；未在真机做快速连续滑动和安全区复测，因此不标记发布功能整体 passing
 - 下一步最佳动作：在真机连续快速上下滑发布页，并切换四个 tab，确认没有重复 dock、点击失效或安全区抖动
+
+### Session 102MapBridgeAndPackagePerformance
+
+- 日期：2026-07-14
+- 分支：`main`
+- 工作区：`/Users/bytedance/git/x`
+- 本轮目标：按用户要求做一轮可量化、低风险的性能优化，优先收敛当前 `map-feed-001` 首屏/刷新链路，并避免 DevTools 打包本地工具工件
+- 根因与修复：地图 `applyPostFilters` 每次刷新都会把 JS 内部原始 `posts` 放入 `Page.data/setData`，同时继续计算和传输已经没有 WXML 消费者的 `nearbyPreviewPosts` 与 `openPostCount`；现将原始帖子保留为 Page 实例字段 `this.posts`，删除已失去 UI 消费者的预览 helper/字段/计算，并让没有选中任务的普通地图拖动直接跳过 region-end 整批重建。`project.config.json` 同时排除本地 `.gstack/` 和未被应用引用的 `style-comparison.html`，只改变打包边界，不删除用户文件
+- TDD 证据：先更新 `harness/check-map-feed.mjs`，旧实现按预期失败并报告 `Map filtering should not compute or transfer presentation fields removed from the current UI.`；完成控制器状态迁移后新增普通地图拖动不得空重建的断言，旧 region-end 实现再次按预期失败并报告 `Ordinary map pans should not rebuild and resend an unchanged feed just to clear an empty selection.`；实现早返回后同一门禁通过
+- 性能证据：使用同一组 100 条合成任务、300 次 `applyPostFilters` 刷新，桌面 Node 微基准中的平均 `setData` JSON 负载从 `183,539 B` 降到 `119,848 B`，减少 `63,691 B / 34.7%`；同一脚本的 JS 处理加 JSON 序列化均值从 `0.541 ms` 降到 `0.380 ms`，减少约 `29.8%`。无选中任务时的普通 region-end 现在为 `0` 次 feed `setData`。这些数字是可重复的桌面合成基准，不代表真机帧率或原生 map bridge 耗时
+- 包体证据：按当前 `packOptions.ignore` 与独立 `cloudfunctionRoot` 估算，补充排除规则前当前树为 `588,892 B / 91 files`，排除 `.gstack/` 与 `style-comparison.html` 后为 `482,579 B / 86 files`，避免 `106,313 B / 18.1%` 本地非应用输入；没有采用收益较小且会延迟常用详情首开的 subpackage 改造，也没有改动视觉图片资产
+- 运行过的验证：`bash harness/init.sh` 基线；`node --no-warnings harness/check-map-feed.mjs` 失败/通过 TDD；`node --check pages/map/map.js`；`node --check utils/post-presenter.js`；`node scripts/check-json.mjs`；`node --no-warnings scripts/check-performance-guards.mjs`；`node --no-warnings scripts/check-map-list-resilience.mjs`；`npm run check`；`git diff --check`；前后 100 条/300 次 map payload 微基准；两条 BSD/macOS-safe `find | stat | awk` 包体边界估算；最终 `bash harness/init.sh`
+- 已记录证据：`Map feed checks passed.`、`Performance guard checks passed.`、`Map list resilience checks passed.`、`Checked 11 JSON files.`、`Harness OK: 6 features checked.`、`DevTools readiness checks passed. Static gates passed; DevTools and real-device visual acceptance are still required.`；`git diff --check` 无输出
+- 严格复审：按 `FP1` 到 `FP5` 将完整 diff、上下文和验证结果并发提交给三个 `super-relay-review` reviewer；第一轮一票批准、两票因 reviewer 输出格式不合法而按 blocked 处理，未把失败票算作通过；随后完整重跑三票，第二轮三位 reviewer 均对五个功能点给出 `APPROVE`，无 actionable finding。共同保留的限制是尚无 DevTools/真机性能轨迹和真实上传包详情
+- 已知风险或未解决问题：本轮没有得到真实 WeChat DevTools 性能面板、上传包详情或真机帧率/手势体感证据；readiness 仍确认 service port `9420` disabled/connect_refused，因此保留 `map-feed-001=in_progress`，不把桌面基准写作 UI/真机通过。未跟踪的 `style-comparison.html` 仍原样保留，只是不再进入小程序包
+- 下一步最佳动作：启用 DevTools Service Port 后，在 100 条附近任务样本下录制地图首屏、连续拖动、选中/清除 marker、打开列表和分类切换的性能轨迹，并用 DevTools 上传详情确认实际包体未包含 `.gstack/` 与 `style-comparison.html`

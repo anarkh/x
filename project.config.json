@@ -50,6 +50,10 @@
       },
       {
         "type": "folder",
+        "value": ".gstack"
+      },
+      {
+        "type": "folder",
         "value": ".understand-anything"
       },
       {
@@ -63,6 +67,10 @@
       {
         "type": "folder",
         "value": "log"
+      },
+      {
+        "type": "file",
+        "value": "style-comparison.html"
       }
     ],
     "include": []
