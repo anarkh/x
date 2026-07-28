@@ -89,7 +89,7 @@ const detailJs = readFileSync('pages/detail/detail.js', 'utf8');
 const detailWxml = readFileSync('pages/detail/detail.wxml', 'utf8');
 const detailWxss = readFileSync('pages/detail/detail.wxss', 'utf8');
 const storeJs = readFileSync('utils/store.js', 'utf8');
-const readinessScript = readFileSync('scripts/check-devtools-readiness.mjs', 'utf8');
+const readinessScript = readFileSync('scripts/check-readiness.mjs', 'utf8');
 const viralCandidateScript = readFileSync('scripts/check-viral-candidate.mjs', 'utf8');
 const actionBlockStart = detailWxml.indexOf('shareReceiverActionStrip');
 const actionBlockEnd = detailWxml.indexOf('<view wx:if="{{receiverConversionPrompt}}"', actionBlockStart);

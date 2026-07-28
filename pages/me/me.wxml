@@ -89,4 +89,20 @@
     </view>
     <view class="profile-link-arrow"></view>
   </view>
+
+  <view class="panel profile-link-card" bindtap="goAgreement">
+    <view>
+      <view class="profile-link-title">用户协议</view>
+      <view class="muted">查看服务条款</view>
+    </view>
+    <view class="profile-link-arrow"></view>
+  </view>
+
+  <view class="panel profile-link-card" bindtap="goPrivacy">
+    <view>
+      <view class="profile-link-title">隐私政策</view>
+      <view class="muted">查看信息收集与使用说明</view>
+    </view>
+    <view class="profile-link-arrow"></view>
+  </view>
 </view>

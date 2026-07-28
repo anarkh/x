@@ -11,16 +11,10 @@ project.private.config.json
 .claude/
 .gstack/
 .understand-anything/
+mcp-gateway/
 skills-lock.json
 style-comparison.html
 
 # Runtime logs
 log/
 *.log
-
-# Local manual-test evidence artifacts
-harness/manual-test-results.local*.json
-harness/manual-test-summary.local*.md
-harness/manual-artifact-manifest.local*.json
-harness/manual-evidence-artifacts/
-harness/devtools-recovery-report.local*.md

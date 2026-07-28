@@ -26,7 +26,7 @@ App({
       try {
         wx.cloud.init({
           env: config.cloud.envId,
-          traceUser: true
+          traceUser: false
         });
         this.globalData.cloudReady = true;
       } catch (error) {

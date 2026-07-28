@@ -1,4 +1,3 @@
-import { getCurrentUser } from '../../utils/auth.js';
 import { listPosts } from '../../utils/store.js';
 import { decoratePost, isOpenPost } from '../../utils/post-presenter.js';
 
@@ -17,12 +16,11 @@ Page({
   },
 
   async refresh() {
-    const user = getCurrentUser();
     const posts = [];
     let openCount = 0;
     let resolvedCount = 0;
     (await listPosts()).forEach((rawPost) => {
-      if (!rawPost.isMine && rawPost.publisherId !== user.id) {
+      if (!rawPost.isMine) {
         return;
       }
       const post = decoratePost(rawPost);

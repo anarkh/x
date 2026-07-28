@@ -13,8 +13,10 @@ import {
   createPostComment,
   getPost,
   hasReactedToPost,
+  hasReportedComment,
   listPostComments,
   reactToPost,
+  reportComment,
   resolvePost
 } from '../../utils/store.js';
 import { buildDetailShareMessage } from '../../utils/share-message.js';
@@ -45,6 +47,14 @@ import {
 
 const MAX_COMMENT_LENGTH = 120;
 
+const COMMENT_REPORT_REASONS = [
+  { value: 'spam', label: '垃圾广告' },
+  { value: 'inappropriate', label: '内容不当' },
+  { value: 'advertising', label: '商业推广' },
+  { value: 'abuse', label: '辱骂攻击' },
+  { value: 'other', label: '其他' }
+];
+
 function publisherInitial(name) {
   return (String(name || '').trim().slice(0, 1) || '邻').toUpperCase();
 }
@@ -52,7 +62,7 @@ function publisherInitial(name) {
 function decorateDetailPost(raw) {
   const user = getCurrentUser();
   const canReact = raw.status === 'active' || raw.status === 'stale';
-  const canResolve = canReact && (isAdmin(user) || raw.publisherId === user.id);
+  const canResolve = canReact && (isAdmin(user) || raw.isMine);
   const canShowResolve = canResolve && raw.category !== 'check_in';
   const publisherName = String(raw.publisher || '附近用户').trim() || '附近用户';
   return {
@@ -83,7 +93,8 @@ function decorateComment(raw) {
     ...raw,
     authorText: raw.author || '附近用户',
     createdText: formatCreatedAt(raw.createdAt),
-    badgeText: raw.isMine ? '我' : (raw.authorRole === 'admin' ? '管理' : '')
+    badgeText: raw.isMine ? '我' : (raw.authorRole === 'admin' ? '管理' : ''),
+    reportedByMe: Boolean(raw.reportedByMe || hasReportedComment(raw.id))
   };
 }
 
@@ -119,6 +130,11 @@ Page({
     commentDraftLength: 0,
     commentSubmitting: false,
     showCommentDialog: false,
+    showCommentReportDialog: false,
+    reportingCommentId: '',
+    commentReportReason: '',
+    commentReportReasons: COMMENT_REPORT_REASONS,
+    commentReporting: false,
     busyAction: '',
     resolving: false,
     maxCommentLength: MAX_COMMENT_LENGTH,
@@ -426,6 +442,14 @@ Page({
         this.promptLogin();
         return;
       }
+      if (error && error.code === 'CONTENT_SECURITY') {
+        wx.showToast({ title: '内容包含不当信息，请修改后重试', icon: 'none' });
+        return;
+      }
+      if (error && error.code === 'CONTENT_SECURITY_UNAVAILABLE') {
+        wx.showToast({ title: '内容审核暂不可用，请稍后再试', icon: 'none' });
+        return;
+      }
       console.warn('[detail] failed to submit comment', error);
       wx.showToast({
         title: error && error.code === 'POST_CLOSED' ? '当前任务暂不能评论' : '评论失败，请稍后再试',
@@ -433,6 +457,86 @@ Page({
       });
     } finally {
       this.setData({ commentSubmitting: false });
+    }
+  },
+
+  openCommentReportDialog(event) {
+    if (getCurrentUser().isGuest) {
+      this.setData({ isGuest: true });
+      this.promptLogin();
+      return;
+    }
+    const commentId = event.currentTarget.dataset.id;
+    if (hasReportedComment(commentId)) {
+      wx.showToast({ title: '已举报过这条评论', icon: 'none' });
+      return;
+    }
+    this.setData({
+      showCommentReportDialog: true,
+      reportingCommentId: commentId,
+      commentReportReason: ''
+    });
+  },
+
+  closeCommentReportDialog() {
+    if (this.data.commentReporting) {
+      return;
+    }
+    this.setData({
+      showCommentReportDialog: false,
+      reportingCommentId: '',
+      commentReportReason: ''
+    });
+  },
+
+  selectCommentReportReason(event) {
+    this.setData({
+      commentReportReason: event.currentTarget.dataset.value || ''
+    });
+  },
+
+  async submitCommentReport() {
+    if (this.data.commentReporting) {
+      return;
+    }
+    if (!this.data.commentReportReason) {
+      wx.showToast({ title: '请选择举报原因', icon: 'none' });
+      return;
+    }
+    this.setData({ commentReporting: true });
+    try {
+      const comment = await reportComment(
+        this.data.id,
+        this.data.reportingCommentId,
+        this.data.commentReportReason
+      );
+      const reportingCommentId = this.data.reportingCommentId;
+      let nextComments = this.data.comments;
+      if (comment) {
+        nextComments = this.data.comments.map((item) => (
+          item.id === comment.id ? { ...item, ...comment, reportedByMe: true } : item
+        )).filter((item) => item.status !== 'hidden');
+      } else {
+        nextComments = this.data.comments.filter((item) => item.id !== reportingCommentId);
+      }
+      this.setData({
+        comments: nextComments,
+        trustInsight: formatTrustInsight(this.data.post, nextComments.length),
+        showCommentReportDialog: false,
+        reportingCommentId: '',
+        commentReportReason: ''
+      });
+      wx.showToast({ title: '已收到举报', icon: 'success' });
+    } catch (error) {
+      if (error && error.code === 'AUTH_REQUIRED') {
+        this.setData({ isGuest: true });
+        this.promptLogin();
+        return;
+      }
+      console.warn('[detail] failed to report comment', error);
+      wx.showToast({ title: '举报失败，请稍后再试', icon: 'none' });
+    } finally {
+      this.setData({ commentReporting: false });
     }
   },
 

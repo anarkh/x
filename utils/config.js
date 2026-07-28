@@ -39,6 +39,7 @@ const config = {
     { value: 'suggestion', label: '功能建议' },
     { value: 'bug', label: '问题反馈' },
     { value: 'content', label: '内容体验' },
+    { value: 'privacy', label: '个人信息权利申请' },
     { value: 'other', label: '其他' }
   ],
   publishGuides: {

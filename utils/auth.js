@@ -1,4 +1,5 @@
 import config from './config.js';
+import { hasLegalConsents } from './privacy.js';
 
 const USER_STORAGE_KEY = 'user';
 const BEIDOU_NAMES = ['天枢', '天璇', '天玑', '天权', '玉衡', '开阳', '摇光'];
@@ -101,12 +102,18 @@ export function updateUserProfile(profile = {}) {
 }
 
 function canUseCloudRole() {
-  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && wx.cloud);
+  return Boolean(
+    config.cloud
+    && config.cloud.enabled
+    && config.cloud.envId
+    && wx.cloud
+    && hasLegalConsents()
+  );
 }
 
-function saveCloudUser(previous, role, openid) {
+function saveCloudUser(previous, role) {
   return saveUser({
-    id: openid || previous.id || `user_${Date.now()}`,
+    id: previous.id || `user_${Date.now()}`,
     nickname: role === 'admin' ? config.admin.displayName : previous.nickname,
     avatarUrl: previous.avatarUrl || '',
     role,
@@ -200,7 +207,7 @@ export async function refreshAdminRole() {
       user
     };
   }
-  const user = saveCloudUser(previous, 'admin', data.openid);
+  const user = saveCloudUser(previous, 'admin');
   const check = adminCheckInfo(data);
   return {
     ok: true,

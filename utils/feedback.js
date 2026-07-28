@@ -1,31 +1,34 @@
 import config from './config.js';
 import { getCurrentUser } from './auth.js';
+import { hasLegalConsents } from './privacy.js';
 
 const FEEDBACK_STORAGE_KEY = 'feedback_items';
 const FEEDBACK_FUNCTION_NAME = 'posts';
 
-function shouldUseCloud() {
-  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && wx.cloud);
+function cloudConfigured() {
+  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
+}
+
+function shouldUseCloud(allowPrivacyRequest = false) {
+  let cloudReady = true;
+  try {
+    const app = getApp();
+    cloudReady = !app || !app.globalData || app.globalData.cloudReady !== false;
+  } catch (error) {
+    cloudReady = true;
+  }
+  return Boolean(
+    cloudConfigured()
+    && wx.cloud
+    && cloudReady
+    && (allowPrivacyRequest || hasLegalConsents())
+  );
 }
 
 function cloudError(code, message) {
   const error = new Error(message || 'Feedback cloud operation failed');
   error.code = code || 'CLOUD_FEEDBACK_FAILED';
   return error;
-}
-
-function isCloudUnavailableError(error) {
-  const message = String(error && (error.errMsg || error.message || ''));
-  const errCode = Number(error && error.errCode);
-  return error
-    && (!error.code || error.code === 'CLOUD_FEEDBACK_FAILED')
-    && ([-501000, -504002, -404011].indexOf(errCode) >= 0
-      || message.indexOf('callFunction') >= 0
-      || message.indexOf('cloud function') >= 0
-      || message.indexOf('云函数') >= 0
-      || message.indexOf('FunctionName') >= 0
-      || message.indexOf('function not found') >= 0
-      || message.indexOf('ResourceNotFound') >= 0);
 }
 
 async function callFeedbackFunction(action, data = {}) {
@@ -90,11 +93,11 @@ function buildLocalFeedback(input) {
 
 export async function createFeedback(input) {
   const item = buildLocalFeedback(input);
-  if (!shouldUseCloud()) {
-    saveFeedback([item, ...loadFeedback()]);
-    return item;
-  }
-  try {
+  const isPrivacyRequest = item.type === 'privacy';
+  if (cloudConfigured()) {
+    if (!shouldUseCloud(isPrivacyRequest)) {
+      throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈通道暂不可用，请稍后再试');
+    }
     const data = await callFeedbackFunction('createFeedback', {
       input: {
         type: item.type,
@@ -103,36 +106,35 @@ export async function createFeedback(input) {
         nickname: item.nickname
       }
     });
-    return normalizeFeedback(data.feedback) || item;
-  } catch (error) {
-    if (isCloudUnavailableError(error)) {
-      saveFeedback([item, ...loadFeedback()]);
-      return item;
+    const feedback = normalizeFeedback(data.feedback);
+    if (!feedback) {
+      throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈未送达，请稍后再试');
     }
-    throw error;
+    return { ...feedback, delivery: 'cloud' };
   }
+  if (isPrivacyRequest) {
+    throw cloudError('CLOUD_FEEDBACK_FAILED', '个人信息权利申请必须通过线上通道提交');
+  }
+  if (!cloudConfigured()) {
+    saveFeedback([item, ...loadFeedback()]);
+    return { ...item, delivery: 'local' };
+  }
+  throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈未送达，请稍后再试');
 }
 
 export async function listFeedback() {
-  if (!shouldUseCloud()) {
+  if (!cloudConfigured()) {
     return loadFeedback()
       .map(normalizeFeedback)
       .filter(Boolean)
       .sort((a, b) => b.createdAt - a.createdAt);
   }
-  try {
-    const data = await callFeedbackFunction('listFeedback');
-    return (data.feedbacks || [])
-      .map(normalizeFeedback)
-      .filter(Boolean)
-      .sort((a, b) => b.createdAt - a.createdAt);
-  } catch (error) {
-    if (isCloudUnavailableError(error)) {
-      return loadFeedback()
-        .map(normalizeFeedback)
-        .filter(Boolean)
-        .sort((a, b) => b.createdAt - a.createdAt);
-    }
-    throw error;
+  if (!shouldUseCloud()) {
+    throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈通道暂不可用，请稍后再试');
   }
+  const data = await callFeedbackFunction('listFeedback');
+  return (data.feedbacks || [])
+    .map(normalizeFeedback)
+    .filter(Boolean)
+    .sort((a, b) => b.createdAt - a.createdAt);
 }

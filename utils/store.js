@@ -3,6 +3,7 @@ import config from './config.js';
 import { distanceMeters } from './geo.js';
 import { getCurrentUser, isAdmin } from './auth.js';
 import { addDiagnostic } from './diagnostics.js';
+import { hasLegalConsents } from './privacy.js';
 
 const STORAGE_KEY = 'posts';
 const REACTIONS_STORAGE_KEY = 'post_reactions';
@@ -10,9 +11,39 @@ const COMMENTS_STORAGE_KEY = 'post_comments';
 const CLOSED_STATUSES = ['hidden', 'resolved'];
 const POSTS_CACHE_TTL_MS = 8000;
 const MAX_COMMENTS_PER_POST = 50;
+const MAX_REPORTED_COMMENTS = 500;
 const MAX_COMMENT_LENGTH = 120;
+const COMMENT_REPORT_REASONS = ['spam', 'inappropriate', 'advertising', 'abuse', 'other'];
 const HOUR_MS = 60 * 60 * 1000;
 const CUSTOM_EXPIRY_MIN_OFFSET_MS = 30 * 60 * 1000;
+const CONTENT_SECURITY_KEYWORDS = [
+  '赌博',
+  '博彩',
+  '色情',
+  '淫秽',
+  '诈骗',
+  '传销',
+  '非法集资',
+  '高利贷',
+  '暴力',
+  '恐怖',
+  '毒品',
+  '枪支',
+  '弹药',
+  '爆炸物',
+  '假币',
+  '洗钱',
+  '走私',
+  '非法行医',
+  '非法招生',
+  '代孕',
+  '胎儿性别鉴定',
+  'human trafficking',
+  'child exploitation',
+  'malware',
+  'phishing',
+  'ransomware'
+];
 const SHARE_DEMO_MIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SHARE_DEMO_CREATED_OFFSET_MS = 42 * 60 * 1000;
 const SHARE_DEMO_CONFIRMED_OFFSET_MS = 18 * 60 * 1000;
@@ -93,7 +124,18 @@ function shouldUseCloud() {
   } catch (error) {
     cloudReady = true;
   }
-  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && wx.cloud && cloudReady);
+  return Boolean(
+    config.cloud
+    && config.cloud.enabled
+    && config.cloud.envId
+    && wx.cloud
+    && cloudReady
+    && hasLegalConsents()
+  );
+}
+
+function cloudConfigured() {
+  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
 }
 
 function isCloudFallbackError(error) {
@@ -123,9 +165,22 @@ function cloudError(code, message) {
   return error;
 }
 
-function shouldRequireCloudPost(input = {}) {
-  const imageUrls = Array.isArray(input.imageUrls) ? input.imageUrls : [];
-  return Boolean(input.requireCloud || imageUrls.some((url) => String(url || '').indexOf('cloud://') === 0));
+function contentSecurityError(message) {
+  const error = new Error(message || '内容包含不当信息，请修改后重试');
+  error.code = 'CONTENT_SECURITY';
+  return error;
+}
+
+function checkLocalTextContent(text, scene) {
+  if (!text) {
+    return;
+  }
+  const lower = String(text).toLowerCase();
+  for (const keyword of CONTENT_SECURITY_KEYWORDS) {
+    if (lower.includes(keyword.toLowerCase())) {
+      throw contentSecurityError();
+    }
+  }
 }
 
 async function callPostsFunction(action, data = {}) {
@@ -217,10 +272,17 @@ function updateLocalPost(id, data) {
 }
 
 function normalizePost(post) {
-  return post ? {
+  if (!post) {
+    return null;
+  }
+  const normalized = {
     ...post,
     id: post.id || post._id
-  } : null;
+  };
+  return {
+    ...normalized,
+    isMine: Boolean(normalized.isMine || normalized.publisherId === currentUserId())
+  };
 }
 
 function normalizeComment(comment) {
@@ -234,14 +296,21 @@ function normalizeComment(comment) {
     author: String(comment.author || '附近用户').trim() || '附近用户',
     authorAvatarUrl: comment.authorAvatarUrl || '',
     authorRole: comment.authorRole || 'user',
-    createdAt: Number(comment.createdAt) || 0
+    createdAt: Number(comment.createdAt) || 0,
+    status: comment.status || 'visible',
+    reportCount: Number(comment.reportCount) || 0,
+    lastReportedAt: Number(comment.lastReportedAt) || 0,
+    lastReportReason: COMMENT_REPORT_REASONS.includes(comment.lastReportReason)
+      ? comment.lastReportReason
+      : ''
   };
   if (!normalized.id || !normalized.postId || !normalized.body) {
     return null;
   }
   return {
     ...normalized,
-    isMine: Boolean(normalized.isMine || normalized.authorId === currentUserId())
+    isMine: Boolean(normalized.isMine || normalized.authorId === currentUserId()),
+    reportedByMe: Boolean(normalized.reportedByMe || hasReportedComment(normalized.id))
   };
 }
 
@@ -480,32 +549,37 @@ export async function createPost(input) {
     throw authRequiredError();
   }
 
-  if (shouldUseCloud()) {
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
+    }
     try {
       const data = await callPostsFunction('create', {
         input: {
           ...input,
           publisher: user.nickname,
-          publisherAvatarUrl: user.avatarUrl || '',
-          publisherLoggedInAt: user.loggedInAt || 0
+          publisherAvatarUrl: user.avatarUrl || ''
         }
       });
       const post = normalizePost(data.post);
+      if (!post) {
+        throw cloudError('CLOUD_REQUIRED', '任务未保存，请稍后再试');
+      }
       rememberCloudPost(post);
       return post;
     } catch (error) {
-      if (!isCloudFallbackError(error)) {
-        throw error;
+      if (isCloudFallbackError(error)) {
+        throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
       }
-      if (shouldRequireCloudPost(input)) {
-        throw cloudError('CLOUD_REQUIRED', '图片需要保存到云端，请稍后再试');
-      }
+      throw error;
     }
   }
 
   const posts = await loadPosts();
   const markerId = posts.reduce((max, post) => Math.max(max, Number(post.markerId) || 0), 0) + 1;
   const now = Date.now();
+  checkLocalTextContent(input.title, 'post title');
+  checkLocalTextContent(input.body, 'post body');
   const post = {
     id: `post_${now}`,
     markerId,
@@ -529,7 +603,6 @@ export async function createPost(input) {
     publisher: String(input.publisher || user.nickname || '匿名用户').trim(),
     publisherAvatarUrl: user.avatarUrl || '',
     publisherRole: user.role || 'user',
-    publisherLoggedInAt: user.loggedInAt || 0,
     isMine: true
   };
   savePosts([post, ...posts]);
@@ -591,7 +664,7 @@ export async function listPostComments(id) {
   }
 
   return loadLocalComments()
-    .filter((comment) => comment.postId === postId)
+    .filter((comment) => comment.postId === postId && comment.status !== 'hidden')
     .map(normalizeComment)
     .filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt)
@@ -606,23 +679,27 @@ export async function createPostComment(id, body) {
   const postId = String(id || '').trim();
   const text = cleanCommentBody(body);
 
-  if (shouldUseCloud()) {
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
+    }
     try {
       const data = await callPostsFunction('createComment', {
         id: postId,
         body: text,
         author: user.nickname,
-        authorAvatarUrl: user.avatarUrl || '',
-        authorLoggedInAt: user.loggedInAt || 0
+        authorAvatarUrl: user.avatarUrl || ''
       });
       const comment = normalizeComment(data.comment);
       if (comment) {
         return comment;
       }
+      throw cloudError('CLOUD_REQUIRED', '评论未保存，请稍后再试');
     } catch (error) {
-      if (!isCommentFallbackError(error)) {
-        throw error;
+      if (isCommentFallbackError(error)) {
+        throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
       }
+      throw error;
     }
   }
 
@@ -631,15 +708,19 @@ export async function createPostComment(id, body) {
   if (!canCommentOnPost(post, now)) {
     throw postClosedError();
   }
+  checkLocalTextContent(text, 'comment');
   const comment = {
     id: `comment_${now}`,
     postId,
     body: text,
+    status: 'visible',
+    reportCount: 0,
+    lastReportedAt: 0,
+    lastReportReason: '',
     authorId: user.id,
     author: user.nickname || '附近用户',
     authorAvatarUrl: user.avatarUrl || '',
     authorRole: user.role || 'user',
-    authorLoggedInAt: user.loggedInAt || 0,
     createdAt: now
   };
   saveLocalComments([comment, ...loadLocalComments()]);
@@ -746,6 +827,160 @@ export async function hidePost(id) {
     }
   }
   updateLocalPost(id, { status: 'hidden' });
+}
+
+function updateLocalComment(commentId, data) {
+  const comments = loadLocalComments().map((comment) => (
+    comment.id === commentId ? { ...comment, ...data } : comment
+  ));
+  saveLocalComments(comments);
+}
+
+function commentReportReactionKey(commentId) {
+  return `${currentUserId()}:${commentId}:comment_report`;
+}
+
+export function hasReportedComment(commentId) {
+  const reactions = loadReactionMap();
+  return Boolean(reactions[commentReportReactionKey(commentId)]);
+}
+
+function rememberCommentReport(commentId, now) {
+  const reactions = loadReactionMap();
+  reactions[commentReportReactionKey(commentId)] = now;
+  saveReactionMap(reactions);
+}
+
+export async function reportComment(postId, commentId, reason) {
+  const user = getCurrentUser();
+  if (user.isGuest) {
+    throw authRequiredError();
+  }
+  const cleanPostId = String(postId || '').trim();
+  const cleanCommentId = String(commentId || '').trim();
+  const requestedReason = String(reason || 'other').trim();
+  const cleanReason = COMMENT_REPORT_REASONS.includes(requestedReason) ? requestedReason : 'other';
+
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CLOUD_REQUIRED', '举报通道暂不可用，请稍后再试');
+    }
+    const data = await callPostsFunction('reportComment', {
+      id: cleanPostId,
+      commentId: cleanCommentId,
+      reason: cleanReason
+    });
+    if (data.reportedAt || data.duplicate) {
+      rememberCommentReport(cleanCommentId, data.reportedAt || Date.now());
+    }
+    const comment = normalizeComment(data.comment);
+    if (comment) {
+      updateLocalComment(cleanCommentId, {
+        status: comment.status,
+        reportCount: comment.reportCount,
+        lastReportedAt: comment.lastReportedAt,
+        lastReportReason: comment.lastReportReason
+      });
+    }
+    return comment;
+  }
+
+  if (hasReportedComment(cleanCommentId)) {
+    return null;
+  }
+  const comments = loadLocalComments();
+  const comment = comments.find((item) => item.id === cleanCommentId);
+  if (!comment || comment.postId !== cleanPostId || comment.status === 'hidden') {
+    return null;
+  }
+  const now = Date.now();
+  const reportCount = (Number(comment.reportCount) || 0) + 1;
+  const status = reportCount >= 2 ? 'hidden' : (comment.status || 'visible');
+  updateLocalComment(cleanCommentId, {
+    reportCount,
+    status,
+    lastReportedAt: now,
+    lastReportReason: cleanReason
+  });
+  rememberCommentReport(cleanCommentId, now);
+  return normalizeComment({
+    ...comment,
+    reportCount,
+    status,
+    lastReportedAt: now,
+    lastReportReason: cleanReason
+  });
+}
+
+export async function hideComment(postId, commentId) {
+  const user = getCurrentUser();
+  if (user.isGuest) {
+    throw authRequiredError();
+  }
+  const cleanPostId = String(postId || '').trim();
+  const cleanCommentId = String(commentId || '').trim();
+
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CLOUD_REQUIRED', '评论处置通道暂不可用，请稍后再试');
+    }
+    const data = await callPostsFunction('hideComment', {
+      id: cleanPostId,
+      commentId: cleanCommentId
+    });
+    const comment = normalizeComment(data.comment);
+    if (comment) {
+      updateLocalComment(cleanCommentId, { status: comment.status });
+    }
+    return comment;
+  }
+
+  if (!isAdmin(user)) {
+    throw forbiddenError('仅管理员可隐藏评论');
+  }
+  const localComment = loadLocalComments().find((item) => item.id === cleanCommentId);
+  if (!localComment || localComment.postId !== cleanPostId) {
+    return null;
+  }
+  updateLocalComment(cleanCommentId, { status: 'hidden' });
+  const updated = loadLocalComments().find((item) => item.id === cleanCommentId);
+  return normalizeComment(updated);
+}
+
+export async function listReportedComments() {
+  if (!isAdmin(getCurrentUser())) {
+    throw forbiddenError('仅管理员可查看被举报评论');
+  }
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CLOUD_REQUIRED', '评论审核队列暂不可用，请稍后再试');
+    }
+    const comments = [];
+    let offset = 0;
+    while (comments.length < MAX_REPORTED_COMMENTS) {
+      const data = await callPostsFunction('listReportedComments', {
+        offset,
+        limit: MAX_COMMENTS_PER_POST
+      });
+      const page = (data.comments || [])
+        .map(normalizeComment)
+        .filter(Boolean);
+      comments.push(...page);
+      if (!data.hasMore || !page.length) {
+        break;
+      }
+      offset = Number(data.nextOffset) || offset + page.length;
+    }
+    return comments
+      .slice(0, MAX_REPORTED_COMMENTS)
+      .sort((a, b) => (b.lastReportedAt || 0) - (a.lastReportedAt || 0));
+  }
+
+  return loadLocalComments()
+    .filter((comment) => Number(comment.reportCount) > 0)
+    .map(normalizeComment)
+    .filter(Boolean)
+    .sort((a, b) => (b.lastReportedAt || 0) - (a.lastReportedAt || 0));
 }
 
 export async function preparePostImageUpload(ext, index) {

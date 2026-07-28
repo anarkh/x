@@ -1,4 +1,5 @@
 import config from './config.js';
+import { hasLegalConsents } from './privacy.js';
 
 const STORAGE_KEY = 'viral_attribution_events';
 const MAX_LOCAL_EVENTS = 100;
@@ -60,9 +61,22 @@ function shouldUseCloud() {
   try {
     const app = getApp();
     const cloudReady = !app || !app.globalData || app.globalData.cloudReady !== false;
-    return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && hasWxCloud && cloudReady);
+    return Boolean(
+      config.cloud
+      && config.cloud.enabled
+      && config.cloud.envId
+      && hasWxCloud
+      && cloudReady
+      && hasLegalConsents()
+    );
   } catch (error) {
-    return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && hasWxCloud);
+    return Boolean(
+      config.cloud
+      && config.cloud.enabled
+      && config.cloud.envId
+      && hasWxCloud
+      && hasLegalConsents()
+    );
   }
 }
 
@@ -218,7 +232,7 @@ export function hasShareAttribution(query = {}) {
 }
 
 export function createViralAttributionSession(query = {}) {
-  if (!hasShareAttribution(query)) {
+  if (!hasLegalConsents() || !hasShareAttribution(query)) {
     return null;
   }
   const entrySource = normalizeEntrySource(query.source);
@@ -246,7 +260,7 @@ export function isLowRiskRelayPost(post = {}) {
 }
 
 export function createViralRelaySession(session, post = {}, options = {}) {
-  if (!session || !isLowRiskRelayPost(post)) {
+  if (!hasLegalConsents() || !session || !isLowRiskRelayPost(post)) {
     return null;
   }
   return {
@@ -299,6 +313,9 @@ export function buildViralAttributionEvent(session, type, post = null, options =
 }
 
 export function trackViralAttributionEvent(session, type, post = null, options = {}) {
+  if (!hasLegalConsents()) {
+    return Promise.resolve(null);
+  }
   const event = buildViralAttributionEvent(session, type, post, options);
   if (!event) {
     return Promise.resolve(null);

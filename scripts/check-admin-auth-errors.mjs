@@ -28,7 +28,18 @@ assert.match(unknown.nextStep, /检查云开发环境/);
 let storage = {};
 
 function setWx(cloud) {
-  storage = {};
+  storage = {
+    privacy_user_agreement_consent: {
+      granted: true,
+      version: '2026-07-28',
+      at: Date.now()
+    },
+    privacy_policy_consent: {
+      granted: true,
+      version: '2026-07-28',
+      at: Date.now()
+    }
+  };
   globalThis.wx = {
     cloud,
     getStorageSync(key) {

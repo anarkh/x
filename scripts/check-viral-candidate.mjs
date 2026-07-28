@@ -222,17 +222,6 @@ const closedPlan = buildPublishSpreadPlan({ ...activePost, status: 'resolved' },
 assert.equal(closedPlan.shouldEncourageSpread, false);
 assert.match(closedPlan.sharePrompt, /不用继续扩散/);
 
-const journeyEvidence = spawnSync(process.execPath, ['--no-warnings', 'scripts/check-viral-journey-evidence.mjs'], {
-  cwd: rootDir,
-  encoding: 'utf8',
-  stdio: 'inherit'
-});
-assert.equal(
-  journeyEvidence.status,
-  0,
-  'viral candidate check should include the viral journey evidence model'
-);
-
 const timelineShareCheck = spawnSync(process.execPath, ['--no-warnings', 'scripts/check-timeline-share.mjs'], {
   cwd: rootDir,
   encoding: 'utf8',

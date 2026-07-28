@@ -892,6 +892,64 @@
 }
 
 /* ============================================================
+   评论举报
+   ============================================================ */
+.comment-report-row {
+  margin-top: var(--space-2);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.comment-report-button {
+  width: auto;
+  height: 44rpx;
+  padding: 0 16rpx;
+  margin: 0;
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 22rpx;
+  line-height: 42rpx;
+}
+
+.comment-report-button::after {
+  border: none;
+}
+
+.report-reason-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.report-reason-item {
+  width: 100%;
+  height: 72rpx;
+  margin: 0;
+  padding: 0 var(--space-5);
+  border: 1rpx solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-normal);
+  font-size: var(--fs-body);
+  line-height: 70rpx;
+  text-align: left;
+}
+
+.report-reason-item::after {
+  border: none;
+}
+
+.report-reason-item.active {
+  border-color: var(--primary);
+  background: var(--primary-surface);
+  color: var(--primary-text);
+  font-weight: var(--fw-bold);
+}
+
+/* ============================================================
    加载 & 空状态
    ============================================================ */
 .empty {

@@ -7,6 +7,7 @@ import {
 import config from '../../utils/config.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import { addDiagnostic, listDiagnostics } from '../../utils/diagnostics.js';
+import { ensureLocationConsent } from '../../utils/privacy.js';
 
 const app = getApp();
 const categoryOptions = [
@@ -119,10 +120,22 @@ Page({
     this.clearDiagnosticHideTimer();
   },
 
-  locateCurrent() {
+  async locateCurrent() {
     this.initialLocationPending = true;
     this.locationRequestId = (this.locationRequestId || 0) + 1;
     const locationRequestId = this.locationRequestId;
+    const consented = await ensureLocationConsent();
+    if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
+      this.initialLocationPending = false;
+      return;
+    }
+    if (!consented) {
+      addDiagnostic('map.getLocation.declined', 'using default center');
+      this.setBootStatus('未授权定位，继续使用默认位置');
+      this.initialLocationPending = false;
+      this.refresh();
+      return;
+    }
     this.setBootStatus('正在获取当前位置');
     wx.getLocation({
       type: 'gcj02',

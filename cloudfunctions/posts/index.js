@@ -16,22 +16,36 @@ const FEEDBACK_COLLECTION = 'feedback_items';
 const VIRAL_ATTRIBUTION_COLLECTION = 'viral_attribution_events';
 const MAX_VISIBLE_POSTS = 100;
 const MAX_IMAGE_COUNT = 4;
-const MAX_IMAGE_SIZE_BYTES = 1536 * 1024;
+const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;
 const MAX_IMAGE_URL_LENGTH = 500;
 const MAX_COMMENTS_PER_POST = 50;
+const MAX_REPORTED_COMMENTS = 500;
 const MAX_COMMENT_LENGTH = 120;
+const COMMENT_REPORT_THRESHOLD = 2;
+const COMMENT_REPORT_REASONS = ['spam', 'inappropriate', 'advertising', 'abuse', 'other'];
 const MAX_FEEDBACKS = 100;
 const MAX_FEEDBACK_BODY_LENGTH = 500;
 const MAX_FEEDBACK_CONTACT_LENGTH = 80;
 const CLOSED_STATUSES = ['hidden', 'resolved'];
 const CATEGORIES = ['check_in', 'lost_found', 'street_update', 'help_needed'];
+const CONTENT_SECURITY_ERROR_CODE = 87014;
+const CONTENT_SECURITY_SCENES = {
+  'post title': 3,
+  'post body': 3,
+  comment: 2
+};
+const IMAGE_SECURITY_CONTENT_TYPES = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png'
+};
 const LOST_FOUND_INTENTS = ['lost', 'found'];
-const FEEDBACK_TYPES = ['suggestion', 'bug', 'content', 'other'];
+const FEEDBACK_TYPES = ['suggestion', 'bug', 'content', 'privacy', 'other'];
 const LONG_TERM_EXPIRY_HOURS = 24 * 365 * 10;
 const EXPIRY_HOURS = [168, 720, LONG_TERM_EXPIRY_HOURS];
 const HOUR_MS = 60 * 60 * 1000;
 const CUSTOM_EXPIRY_MIN_OFFSET_MS = 30 * 60 * 1000;
-const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png'];
 const VIRAL_EVENT_TYPES = [
   'share_detail_landing',
   'share_detail_loaded',
@@ -213,19 +227,72 @@ function decorateForUser(post, openid) {
     return null;
   }
   return {
-    ...normalized,
+    id: normalized.id,
+    markerId: normalized.markerId,
+    title: normalized.title,
+    body: normalized.body,
+    imageUrls: Array.isArray(normalized.imageUrls) ? normalized.imageUrls : [],
+    category: normalized.category,
+    intent: normalized.intent || '',
+    placeName: normalized.placeName,
+    latitude: normalized.latitude,
+    longitude: normalized.longitude,
+    status: normalized.status,
+    confirmations: Number(normalized.confirmations) || 0,
+    lastConfirmedAt: Number(normalized.lastConfirmedAt) || 0,
+    staleCount: Number(normalized.staleCount) || 0,
+    reportCount: Number(normalized.reportCount) || 0,
+    createdAt: Number(normalized.createdAt) || 0,
+    expiresAt: Number(normalized.expiresAt) || 0,
+    expiryType: normalized.expiryType || '',
+    publisher: normalized.publisher || '匿名用户',
+    publisherAvatarUrl: normalized.publisherAvatarUrl || '',
+    publisherRole: normalized.publisherRole || 'user',
     isMine: normalized.publisherId === openid
   };
 }
 
-function decorateCommentForUser(comment, openid) {
+function decorateCommentForUser(comment, openid, options = {}) {
   const normalized = normalizeComment(comment);
   if (!normalized) {
     return null;
   }
+  const decorated = {
+    id: normalized.id,
+    postId: normalized.postId,
+    body: normalized.body,
+    status: normalized.status,
+    author: normalized.author || '附近用户',
+    authorAvatarUrl: normalized.authorAvatarUrl || '',
+    authorRole: normalized.authorRole || 'user',
+    createdAt: Number(normalized.createdAt) || 0,
+    isMine: normalized.authorId === openid,
+    reportedByMe: Boolean(options.reportedByMe)
+  };
+  if (options.includeModeration) {
+    decorated.reportCount = Number(normalized.reportCount) || 0;
+    decorated.lastReportedAt = Number(normalized.lastReportedAt) || 0;
+    decorated.lastReportReason = COMMENT_REPORT_REASONS.includes(normalized.lastReportReason)
+      ? normalized.lastReportReason
+      : '';
+  }
+  return decorated;
+}
+
+function decorateFeedbackForUser(feedback) {
+  const normalized = normalizeFeedback(feedback);
+  if (!normalized) {
+    return null;
+  }
   return {
-    ...normalized,
-    isMine: normalized.authorId === openid
+    id: normalized.id,
+    type: normalized.type,
+    body: normalized.body,
+    contact: normalized.contact || '',
+    nickname: normalized.nickname || '匿名用户',
+    role: normalized.role || 'user',
+    status: normalized.status || 'open',
+    createdAt: Number(normalized.createdAt) || 0
   };
 }
 
@@ -245,6 +312,131 @@ function cleanUploadExtension(value) {
     throw error;
   }
   return ext;
+}
+
+function contentSecurityError(scene) {
+  const error = new Error(`Content security check failed for ${scene}`);
+  error.code = 'CONTENT_SECURITY';
+  return error;
+}
+
+function contentSecurityUnavailableError(scene) {
+  const error = new Error(`Content security check unavailable for ${scene}`);
+  error.code = 'CONTENT_SECURITY_UNAVAILABLE';
+  return error;
+}
+
+function verifyTextSecurityResult(result, scene) {
+  const errCode = Number(result && result.errCode);
+  if (errCode === CONTENT_SECURITY_ERROR_CODE) {
+    throw contentSecurityError(scene);
+  }
+  if (!result || errCode !== 0) {
+    throw contentSecurityUnavailableError(scene);
+  }
+  const suggestion = result.result && result.result.suggest;
+  if (suggestion === 'pass') {
+    return;
+  }
+  if (suggestion === 'review' || suggestion === 'risky') {
+    throw contentSecurityError(scene);
+  }
+  throw contentSecurityUnavailableError(scene);
+}
+
+function verifyImageSecurityResult(result) {
+  const errCode = Number(result && result.errCode);
+  if (errCode === CONTENT_SECURITY_ERROR_CODE) {
+    throw contentSecurityError('image');
+  }
+  if (!result || errCode !== 0) {
+    throw contentSecurityUnavailableError('image');
+  }
+}
+
+async function checkTextContent(text, scene, openid) {
+  if (!text) {
+    return;
+  }
+  if (!openid || !CONTENT_SECURITY_SCENES[scene] || !cloud.openapi || !cloud.openapi.security) {
+    throw contentSecurityUnavailableError(scene);
+  }
+  try {
+    const result = await cloud.openapi.security.msgSecCheck({
+      content: text,
+      version: 2,
+      scene: CONTENT_SECURITY_SCENES[scene],
+      openid
+    });
+    verifyTextSecurityResult(result, scene);
+  } catch (error) {
+    if (Number(error && error.errCode) === CONTENT_SECURITY_ERROR_CODE) {
+      throw contentSecurityError(scene);
+    }
+    if (error && ['CONTENT_SECURITY', 'CONTENT_SECURITY_UNAVAILABLE'].includes(error.code)) {
+      throw error;
+    }
+    console.warn('[posts] content security check error', {
+      scene,
+      message: error && (error.message || error.errMsg)
+    });
+    throw contentSecurityUnavailableError(scene);
+  }
+}
+
+async function checkImageSecurity(fileId) {
+  if (!fileId) {
+    return;
+  }
+  if (!cloud.openapi || !cloud.openapi.security) {
+    throw contentSecurityUnavailableError('image');
+  }
+  try {
+    const downloadResult = await cloud.downloadFile({ fileID: fileId });
+    const buffer = downloadResult && downloadResult.fileContent;
+    if (!buffer || buffer.length === 0) {
+      throw contentSecurityUnavailableError('image');
+    }
+    if (buffer.length > MAX_IMAGE_SIZE_BYTES) {
+      const error = new Error('Image exceeds content-security API size limit');
+      error.code = 'IMAGE_TOO_LARGE';
+      throw error;
+    }
+    const ext = String(fileId.split('.').pop() || '').toLowerCase();
+    const contentType = IMAGE_SECURITY_CONTENT_TYPES[ext];
+    if (!contentType) {
+      const error = new Error('Unsupported image type');
+      error.code = 'IMAGE_TYPE_UNSUPPORTED';
+      throw error;
+    }
+    const result = await cloud.openapi.security.imgSecCheck({
+      media: {
+        contentType,
+        value: buffer
+      }
+    });
+    verifyImageSecurityResult(result);
+  } catch (error) {
+    if (Number(error && error.errCode) === CONTENT_SECURITY_ERROR_CODE) {
+      throw contentSecurityError('image');
+    }
+    if (
+      error
+      && [
+        'CONTENT_SECURITY',
+        'CONTENT_SECURITY_UNAVAILABLE',
+        'IMAGE_TOO_LARGE',
+        'IMAGE_TYPE_UNSUPPORTED'
+      ].includes(error.code)
+    ) {
+      throw error;
+    }
+    console.warn('[posts] image security check error', {
+      fileId,
+      message: error && (error.message || error.errMsg)
+    });
+    throw contentSecurityUnavailableError('image');
+  }
 }
 
 async function isAdminOpenid(openid) {
@@ -313,12 +505,20 @@ async function createPost(event, openid, isAdmin) {
   const input = event.input || {};
   const now = Date.now();
   const category = cleanCategory(input.category);
+  const title = cleanString(input.title, 32, 'title', true);
+  const body = cleanString(input.body, 180, 'body', true);
+  const imageUrls = cleanImageUrls(input.imageUrls);
+  await checkTextContent(title, 'post title', openid);
+  await checkTextContent(body, 'post body', openid);
+  for (const fileId of imageUrls) {
+    await checkImageSecurity(fileId);
+  }
   const post = {
     id: `post_${now}_${hashId(`${openid}:${now}:${Math.random()}`).slice(0, 8)}`,
     markerId: await nextMarkerId(),
-    title: cleanString(input.title, 32, 'title', true),
-    body: cleanString(input.body, 180, 'body', true),
-    imageUrls: cleanImageUrls(input.imageUrls),
+    title,
+    body,
+    imageUrls,
     category,
     intent: cleanIntent(category, input.intent),
     placeName: cleanString(input.placeName, 40, 'placeName') || '当前位置',
@@ -335,8 +535,7 @@ async function createPost(event, openid, isAdmin) {
     publisherId: openid,
     publisher: cleanString(input.publisher, 32, 'publisher') || '匿名用户',
     publisherAvatarUrl: cleanString(input.publisherAvatarUrl, 500, 'publisherAvatarUrl'),
-    publisherRole: isAdmin ? 'admin' : 'user',
-    publisherLoggedInAt: Number(input.publisherLoggedInAt) || 0
+    publisherRole: isAdmin ? 'admin' : 'user'
   };
   await db.collection(POSTS_COLLECTION).add({ data: post });
   return ok({ post: decorateForUser(post, openid) });
@@ -473,8 +672,11 @@ async function listComments(event, openid, isAdmin) {
     .orderBy('createdAt', 'desc')
     .limit(MAX_COMMENTS_PER_POST)
     .get();
+  const reporterKey = hashId(`comment-report:${openid}`);
   const comments = (result.data || [])
-    .map((comment) => decorateCommentForUser(comment, openid))
+    .map((comment) => decorateCommentForUser(comment, openid, {
+      reportedByMe: Array.isArray(comment.reporterKeys) && comment.reporterKeys.includes(reporterKey)
+    }))
     .filter(Boolean)
     .sort((a, b) => b.createdAt - a.createdAt);
   return ok({ comments, isAdmin });
@@ -489,30 +691,171 @@ async function createComment(event, openid, isAdmin) {
   if (!canComment(post, now)) {
     return fail('POST_CLOSED', 'This post no longer accepts comments');
   }
+  const body = cleanString(event.body, MAX_COMMENT_LENGTH, 'body', true);
+  await checkTextContent(body, 'comment', openid);
   const comment = {
     id: `comment_${now}_${hashId(`${openid}:${post.id}:${now}:${Math.random()}`).slice(0, 8)}`,
     postId: post.id,
-    body: cleanString(event.body, MAX_COMMENT_LENGTH, 'body', true),
+    body,
     status: 'visible',
+    reportCount: 0,
+    lastReportedAt: 0,
+    lastReportReason: '',
+    reporterKeys: [],
     authorId: openid,
     author: cleanString(event.author, 32, 'author') || '附近用户',
     authorAvatarUrl: cleanString(event.authorAvatarUrl, 500, 'authorAvatarUrl'),
     authorRole: isAdmin ? 'admin' : 'user',
-    authorLoggedInAt: Number(event.authorLoggedInAt) || 0,
     createdAt: now
   };
   await db.collection(COMMENTS_COLLECTION).add({ data: comment });
   return ok({ comment: decorateCommentForUser(comment, openid) });
 }
 
+async function findCommentById(commentId) {
+  const id = cleanString(commentId, 120, 'commentId', true);
+  const result = await db.collection(COMMENTS_COLLECTION)
+    .where({ id })
+    .limit(1)
+    .get();
+  return normalizeComment(result.data && result.data[0]);
+}
+
+async function reportComment(event, openid, isAdmin) {
+  const now = Date.now();
+  const post = await findPostById(event.id);
+  if (!isViewable(post, isAdmin)) {
+    return fail('NOT_FOUND', 'Post not found');
+  }
+  const comment = await findCommentById(event.commentId);
+  if (!comment || comment.postId !== post.id || comment.status === 'hidden') {
+    return ok({ comment: null, duplicate: false });
+  }
+  const reason = cleanEnum(event.reason, COMMENT_REPORT_REASONS, 'reason', 'other');
+  const reporterKey = hashId(`comment-report:${openid}`);
+  const reactionId = safeDocId([openid, comment.id, 'comment_report']);
+  const transactionResult = await db.runTransaction(async (transaction) => {
+    const commentRef = transaction.collection(COMMENTS_COLLECTION).doc(comment._id);
+    const snapshot = await commentRef.get();
+    const current = normalizeComment(snapshot.data);
+    if (!current || current.postId !== post.id || current.status === 'hidden') {
+      return { comment: null, firstReport: false };
+    }
+    const reporterKeys = Array.isArray(current.reporterKeys)
+      ? current.reporterKeys.filter((value) => typeof value === 'string')
+      : [];
+    const firstReport = !reporterKeys.includes(reporterKey);
+    if (!firstReport) {
+      return { comment: current, firstReport: false };
+    }
+    const nextReporterKeys = [...reporterKeys, reporterKey];
+    const reportCount = Math.max(
+      (Number(current.reportCount) || 0) + 1,
+      nextReporterKeys.length
+    );
+    const updated = {
+      ...current,
+      reporterKeys: nextReporterKeys,
+      reportCount,
+      lastReportedAt: now,
+      lastReportReason: reason,
+      status: reportCount >= COMMENT_REPORT_THRESHOLD ? 'hidden' : current.status
+    };
+    await transaction.collection(REACTIONS_COLLECTION).doc(reactionId).set({
+      data: {
+        openid,
+        postId: post.id,
+        commentId: current.id,
+        action: 'comment_report',
+        reason,
+        createdAt: now
+      }
+    });
+    await commentRef.update({
+      data: {
+        reporterKeys: updated.reporterKeys,
+        reportCount: updated.reportCount,
+        lastReportedAt: updated.lastReportedAt,
+        lastReportReason: updated.lastReportReason,
+        status: updated.status
+      }
+    });
+    return { comment: updated, firstReport: true };
+  });
+  return ok({
+    comment: decorateCommentForUser(transactionResult.comment, openid, {
+      reportedByMe: true
+    }),
+    duplicate: !transactionResult.firstReport,
+    reportedAt: transactionResult.firstReport ? now : 0
+  });
+}
+
+async function hideComment(event, openid, isAdmin) {
+  if (!isAdmin) {
+    return fail('FORBIDDEN', 'Only admins can hide comments');
+  }
+  const post = await findPostById(event.id);
+  const comment = await findCommentById(event.commentId);
+  if (!post || !comment || comment.postId !== post.id) {
+    return ok({ comment: null });
+  }
+  await db.collection(COMMENTS_COLLECTION)
+    .where({ id: comment.id })
+    .update({ data: { status: 'hidden' } });
+  const updated = await findCommentById(comment.id);
+  return ok({ comment: decorateCommentForUser(updated, openid) });
+}
+
+async function listReportedComments(event, openid, isAdmin) {
+  if (!isAdmin) {
+    return fail('FORBIDDEN', 'Only admins can list reported comments');
+  }
+  const offset = Math.min(
+    Math.floor(Math.max(Number(event.offset) || 0, 0)),
+    MAX_REPORTED_COMMENTS - 1
+  );
+  const requestedLimit = Math.min(
+    Math.max(Number(event.limit) || MAX_COMMENTS_PER_POST, 1),
+    MAX_COMMENTS_PER_POST
+  );
+  const limit = Math.min(requestedLimit, MAX_REPORTED_COMMENTS - offset);
+  const result = await db.collection(COMMENTS_COLLECTION)
+    .where({
+      reportCount: _.gt(0)
+    })
+    .orderBy('lastReportedAt', 'desc')
+    .skip(offset)
+    .limit(limit)
+    .get();
+  const comments = (result.data || [])
+    .map((comment) => decorateCommentForUser(comment, openid, {
+      includeModeration: true
+    }))
+    .filter(Boolean);
+  return ok({
+    comments,
+    isAdmin,
+    hasMore: comments.length === limit && offset + comments.length < MAX_REPORTED_COMMENTS,
+    nextOffset: offset + comments.length
+  });
+}
+
 async function createFeedback(event, openid, isAdmin) {
   const input = event.input || {};
   const now = Date.now();
+  const type = cleanFeedbackType(input.type);
+  const contact = cleanString(input.contact, MAX_FEEDBACK_CONTACT_LENGTH, 'contact');
+  if (type === 'privacy' && !contact) {
+    const error = new Error('Privacy request contact is required');
+    error.code = 'VALIDATION_FAILED';
+    throw error;
+  }
   const feedback = {
     id: `feedback_${now}_${hashId(`${openid}:${now}:${Math.random()}`).slice(0, 8)}`,
-    type: cleanFeedbackType(input.type),
+    type,
     body: cleanString(input.body, MAX_FEEDBACK_BODY_LENGTH, 'body', true),
-    contact: cleanString(input.contact, MAX_FEEDBACK_CONTACT_LENGTH, 'contact'),
+    contact,
     userId: openid,
     nickname: cleanString(input.nickname, 32, 'nickname') || '街区用户',
     role: isAdmin ? 'admin' : 'user',
@@ -520,7 +863,7 @@ async function createFeedback(event, openid, isAdmin) {
     createdAt: now
   };
   await db.collection(FEEDBACK_COLLECTION).add({ data: feedback });
-  return ok({ feedback: normalizeFeedback(feedback) });
+  return ok({ feedback: decorateFeedbackForUser(feedback) });
 }
 
 async function listFeedback(event, openid, isAdmin) {
@@ -533,7 +876,7 @@ async function listFeedback(event, openid, isAdmin) {
     .limit(limit)
     .get();
   const feedbacks = (result.data || [])
-    .map(normalizeFeedback)
+    .map(decorateFeedbackForUser)
     .filter(Boolean);
   return ok({ feedbacks, isAdmin });
 }
@@ -571,13 +914,12 @@ async function recordViralAttribution(event, openid) {
   return ok({ recorded: true });
 }
 
-function prepareUpload(event, openid) {
+function prepareUpload(event) {
   const ext = cleanUploadExtension(event.ext);
   const index = Math.max(0, Math.min(Number(event.index) || 0, MAX_IMAGE_COUNT - 1));
-  const ownerHash = hashId(openid).slice(0, 16);
-  const nonce = hashId(`${openid}:${Date.now()}:${Math.random()}`).slice(0, 10);
+  const nonce = crypto.randomBytes(16).toString('hex');
   return ok({
-    cloudPath: `posts/${ownerHash}/${Date.now()}_${index}_${nonce}.${ext}`,
+    cloudPath: `posts/${Date.now()}_${index}_${nonce}.${ext}`,
     maxImageCount: MAX_IMAGE_COUNT,
     maxImageSizeBytes: MAX_IMAGE_SIZE_BYTES,
     allowedExtensions: IMAGE_EXTENSIONS
@@ -615,6 +957,15 @@ exports.main = async (event = {}) => {
     if (event.action === 'createComment') {
       return createComment(event, OPENID, admin);
     }
+    if (event.action === 'reportComment') {
+      return reportComment(event, OPENID, admin);
+    }
+    if (event.action === 'hideComment') {
+      return hideComment(event, OPENID, admin);
+    }
+    if (event.action === 'listReportedComments') {
+      return listReportedComments(event, OPENID, admin);
+    }
     if (event.action === 'createFeedback') {
       return createFeedback(event, OPENID, admin);
     }
@@ -625,12 +976,24 @@ exports.main = async (event = {}) => {
       return recordViralAttribution(event, OPENID);
     }
     if (event.action === 'prepareUpload') {
-      return prepareUpload(event, OPENID);
+      return prepareUpload(event);
     }
     return fail('UNKNOWN_ACTION', 'Unknown action');
   } catch (error) {
     if (isMissingCollectionError(error)) {
       return fail('MISSING_COLLECTION', 'Required CloudBase collection is missing');
+    }
+    if (error && error.code === 'CONTENT_SECURITY') {
+      return fail('CONTENT_SECURITY', '内容包含不当信息，请修改后重试');
+    }
+    if (error && error.code === 'CONTENT_SECURITY_UNAVAILABLE') {
+      return fail('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
+    }
+    if (error && error.code === 'IMAGE_TOO_LARGE') {
+      return fail('IMAGE_TOO_LARGE', '图片需小于1MB');
+    }
+    if (error && error.code === 'IMAGE_TYPE_UNSUPPORTED') {
+      return fail('IMAGE_TYPE_UNSUPPORTED', '仅支持 JPG、JPEG 或 PNG 图片');
     }
     if (error && error.code === 'VALIDATION_FAILED') {
       return fail('VALIDATION_FAILED', 'Invalid post data');

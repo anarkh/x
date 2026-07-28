@@ -88,6 +88,45 @@
   line-height: 1.4;
 }
 
+/* ---- 被举报评论区 ---- */
+.reported-comments-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.reported-comment-card {
+  padding: var(--space-6);
+  background: var(--surface);
+}
+
+.comment-card-head {
+  align-items: flex-start;
+  gap: 18rpx;
+}
+
+.reported-comment-body {
+  margin-top: var(--space-4);
+  color: var(--text-normal);
+  font-size: var(--fs-body);
+  line-height: 1.52;
+  word-break: break-all;
+}
+
+.comment-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1rpx solid var(--divider);
+}
+
+.comment-meta-row .muted {
+  font-size: var(--fs-label);
+  line-height: 1.4;
+}
+
 /* ---- 搜索面板 ---- */
 .search-panel {
   padding: var(--space-5);

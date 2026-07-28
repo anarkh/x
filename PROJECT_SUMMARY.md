@@ -23,7 +23,7 @@ Street Tasks（街区任务）是一个原生微信小程序，用于发布、�
 - 本地持久化：`wx.getStorageSync` / `wx.setStorageSync`
 - 地图与定位：微信 `map` 组件、`wx.getLocation`，坐标类型使用 `gcj02`
 - 云端能力：CloudBase 云函数与数据库集合
-- 自动化基线：`node scripts/check-json.mjs`、`node harness/check-harness.mjs`
+- 自动化基线：`npm run check`（JSON、知识库结构、产品行为检查）
 
 项目没有前端框架、构建器或小程序 npm 组件依赖。UI 以原生组件实现，并参考 TDesign 风格规则维护统一视觉语言。
 
@@ -127,18 +127,16 @@ Street Tasks（街区任务）是一个原生微信小程序，用于发布、�
 基础验证命令：
 
 ```bash
-bash harness/init.sh
-node scripts/check-json.mjs
-node harness/check-harness.mjs
+npm run check
 ```
 
-`harness/init.sh` 会执行当前项目的基线检查，并提示用 WeChat DevTools 打开项目。由于这是原生微信小程序，用户可见行为仍需要在 WeChat DevTools 或真机中手动验证。
+`npm run check` 会执行 JSON 语法、知识库结构和产品行为静态检查。由于这是原生微信小程序，用户可见行为仍需要在 WeChat DevTools 或真机中手动验证。
 
 ## 当前项目状态
 
-截至最近 harness 记录，基础 JSON 与 harness 自检通过。地图、发布、详情、评论、反馈、管理和个人页已有可运行实现，但部分产品链路仍需要 WeChat DevTools 或真机补充验证证据。
+截至最近记录，`npm run check` 的 JSON、知识库结构和产品行为静态检查通过。地图、发布、详情、评论、反馈、管理和个人页已有可运行实现，但部分产品链路仍需要 WeChat DevTools 或真机补充验证证据。
 
-当前最高优先级未完成功能是 `map-feed-001`：地图首页附近任务浏览。最近的实现重点包括：
+地图首页附近任务浏览是核心体验，最近的实现重点包括：
 
 - 地图首屏改为默认中心 + 本地数据优先，避免启动时被定位、云函数或地图 region 读取阻塞。
 - 地图页增加运行诊断，用于白屏或原生层超时排查。
@@ -159,4 +157,4 @@ node harness/check-harness.mjs
 
 Street Tasks 的核心价值是把“附近短时信息”从松散聊天变成可确认、可更新、可关闭的轻量任务流。它不是完整社区平台，而是一个地图优先的本地信息工具：用户可以快速发布身边状态，附近的人可以用低成本动作帮助信息保持可信，管理员也有基本能力处理风险内容。
 
-当前代码结构已经把页面层、共享业务边界、本地持久化和云函数职责分开，适合继续沿着“小范围功能 + harness 证据”的方式迭代。
+当前代码结构已经把页面层、共享业务边界、本地持久化和云函数职责分开，适合继续沿着“小范围功能 + 明确验证证据”的方式迭代。

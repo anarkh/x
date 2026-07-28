@@ -3,6 +3,7 @@ import { getCurrentUser, isAdmin, loginAsAdmin, loginAsUser, updateUserProfile }
 import { listMyReactions, listPosts } from '../../utils/store.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import { decoratePost } from '../../utils/post-presenter.js';
+import { ensureAgreementConsent } from '../../utils/privacy.js';
 import { buildMeState } from './me-state.js';
 
 const app = getApp();
@@ -104,8 +105,12 @@ Page({
     syncTabBar(this, '/pages/me/me');
   },
 
-  loginUser() {
+  async loginUser() {
     if (this.data.loggingIn) {
+      return;
+    }
+    const agreed = await ensureAgreementConsent();
+    if (!agreed) {
       return;
     }
     this.setData({ loggingIn: true });
@@ -196,6 +201,14 @@ Page({
 
   goFeedback() {
     wx.navigateTo({ url: '/pages/feedback/feedback' });
+  },
+
+  goAgreement() {
+    wx.navigateTo({ url: '/pages/agreement/agreement' });
+  },
+
+  goPrivacy() {
+    wx.navigateTo({ url: '/pages/privacy/privacy' });
   },
 
   goMyPosts() {
