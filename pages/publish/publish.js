@@ -2,13 +2,20 @@ import config from '../../utils/config.js';
 import { getCurrentUser } from '../../utils/auth.js';
 import { createPost, preparePostImageUpload } from '../../utils/store.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
+import {
+  ensureLocationConsent,
+  ensureAgreementConsent,
+  hasLegalConsents
+} from '../../utils/privacy.js';
 import { buildPublishState } from './publish-state.js';
 
 const MAX_IMAGE_COUNT = 4;
-const MAX_IMAGE_SIZE_BYTES = 1536 * 1024;
-const MAX_IMAGE_SIZE_TEXT = '1.5MB';
+const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;
+const MAX_IMAGE_SIZE_TEXT = '1MB';
+const MAX_IMAGE_SHORT_EDGE = 750;
+const MAX_IMAGE_LONG_EDGE = 1334;
 const IMAGE_COMPRESS_QUALITY = 70;
-const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png'];
 const CLOUD_FILE_ID_PREFIX = 'cloud://';
 const CUSTOM_EXPIRY_VALUE = 'custom';
 const HOUR_MS = 60 * 60 * 1000;
@@ -99,7 +106,13 @@ function parseCustomExpiryTimestamp(dateValue, timeValue) {
 }
 
 function shouldUseCloudStorage() {
-  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId && wx.cloud);
+  return Boolean(
+    config.cloud
+    && config.cloud.enabled
+    && config.cloud.envId
+    && wx.cloud
+    && hasLegalConsents()
+  );
 }
 
 function publishError(code, message) {
@@ -110,7 +123,7 @@ function publishError(code, message) {
 
 function fileExtension(path) {
   const match = String(path || '').match(/\.([a-zA-Z0-9]+)(?:\?|$)/);
-  return match ? match[1].toLowerCase() : 'jpg';
+  return match ? match[1].toLowerCase() : '';
 }
 
 function isAllowedImageExtension(ext) {
@@ -133,6 +146,33 @@ function getFileInfo(path) {
       fail: () => resolve({ size: 0 })
     });
   });
+}
+
+function getImageDimensions(path) {
+  return new Promise((resolve) => {
+    if (!wx.getImageInfo) {
+      resolve({ width: 0, height: 0, type: '' });
+      return;
+    }
+    wx.getImageInfo({
+      src: path,
+      success: (result) => resolve({
+        width: Number(result.width) || 0,
+        height: Number(result.height) || 0,
+        type: String(result.type || '').toLowerCase()
+      }),
+      fail: () => resolve({ width: 0, height: 0, type: '' })
+    });
+  });
+}
+
+function isAllowedImageDimensions(width, height) {
+  if (!width || !height) {
+    return false;
+  }
+  const shortEdge = Math.min(width, height);
+  const longEdge = Math.max(width, height);
+  return shortEdge <= MAX_IMAGE_SHORT_EDGE && longEdge <= MAX_IMAGE_LONG_EDGE;
 }
 
 function compressImage(path) {
@@ -312,28 +352,35 @@ Page({
     const success = async (files) => {
       const normalizedFiles = await Promise.all(files.slice(0, remaining).map(async (file) => {
         const sourcePath = typeof file === 'string' ? file : file.tempFilePath || file.path || '';
-        const ext = fileExtension(sourcePath);
-        const path = isAllowedImageExtension(ext) ? await compressImage(sourcePath) : sourcePath;
-        const info = await getFileInfo(path);
+        const path = await compressImage(sourcePath);
+        const [info, dimensions] = await Promise.all([
+          getFileInfo(path),
+          getImageDimensions(path)
+        ]);
         const fallbackSize = typeof file === 'string' ? 0 : Number(file.size) || 0;
         return {
           path,
-          ext,
-          size: info.size || fallbackSize
+          ext: fileExtension(path) || dimensions.type,
+          size: info.size || fallbackSize,
+          width: dimensions.width,
+          height: dimensions.height
         };
       }));
       const acceptedFiles = normalizedFiles.filter((file) => (
         file.path
         && isAllowedImageExtension(file.ext)
         && (!file.size || file.size <= MAX_IMAGE_SIZE_BYTES)
+        && isAllowedImageDimensions(file.width, file.height)
       ));
       if (acceptedFiles.length < normalizedFiles.length) {
-        wx.showToast({ title: `图片需小于${MAX_IMAGE_SIZE_TEXT}`, icon: 'none' });
+        wx.showToast({ title: `图片需小于${MAX_IMAGE_SIZE_TEXT}且尺寸不超过750×1334`, icon: 'none' });
       }
       const nextItems = acceptedFiles.map((file) => ({
         path: file.path,
         ext: file.ext,
         size: file.size,
+        width: file.width,
+        height: file.height,
         storedPath: '',
         status: 'local'
       }));
@@ -417,9 +464,12 @@ Page({
         if (item.size && item.size > MAX_IMAGE_SIZE_BYTES) {
           throw publishError('IMAGE_TOO_LARGE', `图片需小于${MAX_IMAGE_SIZE_TEXT}`);
         }
+        if (!isAllowedImageDimensions(item.width, item.height)) {
+          throw publishError('IMAGE_DIMENSIONS_UNSUPPORTED', '图片尺寸需不超过750×1334');
+        }
         const ext = item.ext || fileExtension(item.path);
         if (!isAllowedImageExtension(ext)) {
-          throw publishError('IMAGE_TYPE_UNSUPPORTED', '仅支持 jpg、png、webp 图片');
+          throw publishError('IMAGE_TYPE_UNSUPPORTED', '仅支持 jpg、jpeg、png 图片');
         }
         const cloudPath = await preparePostImageUpload(ext, index);
         if (!cloudPath) {
@@ -551,6 +601,11 @@ Page({
     if (this.data.locationStatus === 'locating') {
       return null;
     }
+    const consented = await ensureLocationConsent();
+    if (!consented) {
+      wx.showToast({ title: '未同意定位；浏览不受影响，发布需要当前位置', icon: 'none' });
+      return null;
+    }
     this.setPublishData({
       locationStatus: 'locating',
       locationSummary: LOCATION_LOCATING_SUMMARY
@@ -584,6 +639,10 @@ Page({
     if (getCurrentUser().isGuest) {
       this.setPublishData({ isGuest: true });
       this.promptLogin();
+      return;
+    }
+    const agreed = await ensureAgreementConsent();
+    if (!agreed) {
       return;
     }
     const readiness = this.data.readiness;
@@ -627,9 +686,17 @@ Page({
         this.promptLogin();
         return;
       }
+      if (error && error.code === 'CONTENT_SECURITY') {
+        wx.showToast({ title: '内容包含不当信息，请修改后重试', icon: 'none' });
+        return;
+      }
+      if (error && error.code === 'CONTENT_SECURITY_UNAVAILABLE') {
+        wx.showToast({ title: '内容审核暂不可用，请稍后再试', icon: 'none' });
+        return;
+      }
       console.warn('[publish] failed to submit post', error);
       const message = error && (error.errMsg || error.message || '');
-      const imageErrorCodes = ['CLOUD_STORAGE_REQUIRED', 'IMAGE_TOO_LARGE', 'IMAGE_TYPE_UNSUPPORTED', 'IMAGE_UPLOAD_FAILED', 'CLOUD_REQUIRED'];
+      const imageErrorCodes = ['CLOUD_STORAGE_REQUIRED', 'IMAGE_TOO_LARGE', 'IMAGE_DIMENSIONS_UNSUPPORTED', 'IMAGE_TYPE_UNSUPPORTED', 'IMAGE_UPLOAD_FAILED', 'CLOUD_REQUIRED'];
       const title = imageErrorCodes.indexOf(error && error.code) >= 0
         ? (message || '图片上传失败，请稍后再试')
         : (message.indexOf('getLocation') >= 0 ? '无法获取当前位置' : '发布失败，请稍后再试');

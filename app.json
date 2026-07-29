@@ -7,7 +7,9 @@
     "pages/me/me",
     "pages/my-posts/my-posts",
     "pages/activities/activities",
-    "pages/feedback/feedback"
+    "pages/feedback/feedback",
+    "pages/agreement/agreement",
+    "pages/privacy/privacy"
   ],
   "window": {
     "navigationBarTitleText": "街区任务",

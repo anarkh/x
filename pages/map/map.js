@@ -1,13 +1,13 @@
 import { listPosts } from '../../utils/store.js';
 import { markerFromPost } from '../../utils/geo.js';
 import {
-  buildNearbyPreviewPosts,
   decorateMapPost,
   isOpenPost
 } from '../../utils/post-presenter.js';
 import config from '../../utils/config.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import { addDiagnostic, listDiagnostics } from '../../utils/diagnostics.js';
+import { ensureLocationConsent } from '../../utils/privacy.js';
 
 const app = getApp();
 const categoryOptions = [
@@ -48,12 +48,9 @@ Page({
     center: app.globalData.center,
     categoryFilters: categoryOptions.map((item) => ({ ...item, count: 0 })),
     activeCategory: 'all',
-    openPostCount: 0,
     mapRegion: null,
     selectedPost: null,
-    posts: [],
     visiblePosts: [],
-    nearbyPreviewPosts: [],
     markers: [],
     showList: false,
     showLocation: false,
@@ -66,6 +63,8 @@ Page({
   onLoad(options = {}) {
     addDiagnostic('map.onLoad', 'entered');
     this.mapPageActive = true;
+    // Raw posts are controller state; keeping them off Page.data avoids a duplicate setData bridge payload.
+    this.posts = [];
     const focusPostId = safeDecode(options.focusPostId || options.postId || options.id);
     this.pendingLaunchFocus = focusPostId
       ? { id: focusPostId, showList: shouldOpenList(options.showList) }
@@ -121,10 +120,22 @@ Page({
     this.clearDiagnosticHideTimer();
   },
 
-  locateCurrent() {
+  async locateCurrent() {
     this.initialLocationPending = true;
     this.locationRequestId = (this.locationRequestId || 0) + 1;
     const locationRequestId = this.locationRequestId;
+    const consented = await ensureLocationConsent();
+    if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
+      this.initialLocationPending = false;
+      return;
+    }
+    if (!consented) {
+      addDiagnostic('map.getLocation.declined', 'using default center');
+      this.setBootStatus('未授权定位，继续使用默认位置');
+      this.initialLocationPending = false;
+      this.refresh();
+      return;
+    }
     this.setBootStatus('正在获取当前位置');
     wx.getLocation({
       type: 'gcj02',
@@ -233,13 +244,10 @@ Page({
     if (!this.mapPageActive) {
       return;
     }
+    this.posts = posts;
     const viewportPosts = [];
     const categoryCounts = {};
-    let openPostCount = 0;
     posts.forEach((post) => {
-      if (isOpenPost(post)) {
-        openPostCount += 1;
-      }
       if (!isPostInRegion(post, mapRegion)) {
         return;
       }
@@ -266,25 +274,19 @@ Page({
     const selectedPost = selectedPostId
       ? visiblePosts.find((post) => post.id === selectedPostId) || decorateMapPost(selectedPostCandidate, selectedPostId)
       : null;
-    const nextData = {
+    this.setData({
       visiblePosts,
-      nearbyPreviewPosts: buildNearbyPreviewPosts(baseVisiblePosts, selectedPostId),
       categoryFilters,
       activeCategory,
-      openPostCount,
       mapRegion,
       selectedPost,
       markers: visiblePosts.map(markerFromPost)
-    };
-    if (posts !== this.data.posts) {
-      nextData.posts = posts;
-    }
-    this.setData(nextData);
+    });
   },
 
   changeCategory(event) {
     const category = event.currentTarget.dataset.category || 'all';
-    this.applyPostFilters(this.data.posts, category, this.data.mapRegion);
+    this.applyPostFilters(this.posts, category, this.data.mapRegion);
   },
 
   setBootStatus(status) {
@@ -367,7 +369,11 @@ Page({
     if (event.detail && event.detail.causedBy === 'update') {
       return;
     }
-    this.applyPostFilters(this.data.posts, this.data.activeCategory, null, {
+    // Panning only changes view data when it needs to clear an existing selection.
+    if (!this.data.selectedPost && !this.pendingSelectedPost) {
+      return;
+    }
+    this.applyPostFilters(this.posts, this.data.activeCategory, null, {
       clearSelection: true
     });
   },
@@ -388,7 +394,7 @@ Page({
       const selectedPost = this.data.visiblePosts.find((post) => post.id === marker.postId);
       this.pendingSelectedPost = selectedPost || null;
       this.setData({ showList: false }, () => {
-        this.applyPostFilters(this.data.posts, this.data.activeCategory, this.data.mapRegion);
+        this.applyPostFilters(this.posts, this.data.activeCategory, this.data.mapRegion);
       });
     }
   },
@@ -398,7 +404,7 @@ Page({
   },
 
   async discoveryCandidates(activeCategory) {
-    const posts = this.data.posts.length ? this.data.posts : await this.buildPosts(this.data.center);
+    const posts = this.posts.length ? this.posts : await this.buildPosts(this.data.center);
     const scopedPosts = activeCategory === 'all'
       ? posts
       : posts.filter((post) => post.category === activeCategory);
@@ -484,7 +490,7 @@ Page({
 
   clearSelectedPost() {
     this.setData({ selectedPost: null }, () => {
-      this.applyPostFilters(this.data.posts, this.data.activeCategory, this.data.mapRegion, {
+      this.applyPostFilters(this.posts, this.data.activeCategory, this.data.mapRegion, {
         clearSelection: true
       });
     });

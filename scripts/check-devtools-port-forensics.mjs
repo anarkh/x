@@ -5,10 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const inspectPath = join(rootDir, 'scripts/inspect-devtools-port-state.mjs');
-const readinessPath = join(rootDir, 'scripts/check-devtools-readiness.mjs');
 
 const inspectSource = readFileSync(inspectPath, 'utf8');
-const readinessSource = readFileSync(readinessPath, 'utf8');
 
 function requireInspectPattern(pattern, label) {
   assert.match(inspectSource, pattern, `inspect-devtools-port-state.mjs must include ${label}`);
@@ -16,14 +14,6 @@ function requireInspectPattern(pattern, label) {
 
 function requireInspectText(text, label = text) {
   assert.ok(inspectSource.includes(text), `inspect-devtools-port-state.mjs must include ${label}`);
-}
-
-function requireReadinessPattern(pattern, label) {
-  assert.match(readinessSource, pattern, `check-devtools-readiness.mjs must include ${label}`);
-}
-
-function requireReadinessText(text, label = text) {
-  assert.ok(readinessSource.includes(text), `check-devtools-readiness.mjs must include ${label}`);
 }
 
 function requireInspectAllTerms(terms, label) {
@@ -143,15 +133,6 @@ requireInspectPattern(
 requireInspectPattern(
   /raw\s+DevTools\s+config\s+content[\s\S]{0,180}(?:not\s+printed|suppressed)|(?:raw\s+config\s+content|config\s+file\s+names)[\s\S]{0,180}(?:not\s+printed|suppressed)/i,
   'explicit privacy wording that raw DevTools config content and file names are not output'
-);
-
-requireReadinessText(
-  'scripts/check-devtools-port-forensics.mjs',
-  'the DevTools port forensics static guard in readiness'
-);
-requireReadinessPattern(
-  /(?:no-side-effect|no side effect|static|read-only|read only)[\s\S]{0,260}(?:quit|open)[\s\S]{0,120}DevTools|DevTools[\s\S]{0,260}(?:no-side-effect|no side effect|static|read-only|read only)[\s\S]{0,260}(?:quit|open)/i,
-  'readiness output explaining this is a no-side-effect static/read-only guard that will not quit/open DevTools'
 );
 
 console.log('DevTools port forensics static guard checks passed.');

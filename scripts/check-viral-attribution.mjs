@@ -1,6 +1,26 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+const consentStorage = new Map();
+const consentVersion = '2026-07-28';
+function grantLegalConsent() {
+  consentStorage.set('privacy_user_agreement_consent', {
+    granted: true,
+    version: consentVersion,
+    at: Date.now()
+  });
+  consentStorage.set('privacy_policy_consent', {
+    granted: true,
+    version: consentVersion,
+    at: Date.now()
+  });
+}
+globalThis.wx = {
+  getStorageSync: (key) => consentStorage.get(key),
+  setStorageSync: (key, value) => consentStorage.set(key, value)
+};
+grantLegalConsent();
+
 const {
   appendViralRelayParams,
   appendViralRelayQuery,
@@ -11,6 +31,7 @@ const {
   normalizeConversionAction,
   normalizeEntrySource,
   normalizeShareChannel,
+  trackViralAttributionEvent,
   viralAttributionTestExports
 } = await import('../utils/viral-attribution.js');
 
@@ -191,6 +212,42 @@ function assertRelayPathAttribution() {
   assert.match(query, /share_depth=2/, 'timeline relay query should include the next depth bucket');
 }
 
+async function assertConsentGate() {
+  const consentedSession = createViralAttributionSession({
+    from: 'share',
+    source: 'receiver',
+    share_id: 'sh_consent_gate'
+  });
+  assert.ok(consentedSession);
+  consentStorage.clear();
+  assert.equal(
+    createViralAttributionSession({ from: 'share', source: 'receiver' }),
+    null,
+    'share attribution sessions must not be created without current legal consent'
+  );
+  assert.equal(
+    createViralRelaySession(consentedSession, {
+      id: 'post_safe',
+      status: 'active',
+      staleCount: 0,
+      reportCount: 0
+    }),
+    null,
+    'relay attribution must stop after consent withdrawal'
+  );
+  assert.equal(
+    await trackViralAttributionEvent(consentedSession, 'share_detail_landing'),
+    null,
+    'attribution events must not be recorded after consent withdrawal'
+  );
+  assert.equal(
+    consentStorage.has(viralAttributionTestExports.STORAGE_KEY),
+    false,
+    'withdrawing consent must also stop local attribution storage'
+  );
+  grantLegalConsent();
+}
+
 function assertDetailWiring() {
   assert.match(detailJs, /createViralAttributionSession/, 'detail should create attribution sessions from share query');
   assert.match(detailJs, /recordShareDetailLanding\(attributionSession\)/, 'detail should record share landing on load');
@@ -232,8 +289,10 @@ assertSourceChannelActionNormalization();
 assertEventShape();
 assertRiskRelayGuard();
 assertRelayPathAttribution();
+await assertConsentGate();
 assertDetailWiring();
 assertCloudFunctionWiring();
 assert.doesNotMatch(helperJs, /commentDraft|comment_body|latitude|longitude|contact|group/, 'helper source must not reference sensitive attribution fields');
 
+delete globalThis.wx;
 console.log('Viral attribution checks passed.');

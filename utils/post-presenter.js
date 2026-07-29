@@ -32,28 +32,6 @@ function safeDistance(value) {
   return Number.isFinite(distance) ? distance : Number.POSITIVE_INFINITY;
 }
 
-function safeCount(value) {
-  return Math.max(0, Number(value) || 0);
-}
-
-function browseHintForPost(post, index) {
-  if (index === 0) {
-    return '最近';
-  }
-  if (post.status === 'stale' || safeCount(post.staleCount) >= 3) {
-    return '待复核';
-  }
-  if (safeCount(post.confirmations) > 0) {
-    return '已确认';
-  }
-  return '附近';
-}
-
-function previewTitle(title, maxLength = 14) {
-  const value = String(title || '').trim();
-  return value.length > maxLength ? `${value.slice(0, maxLength)}...` : value;
-}
-
 export function decoratePost(post) {
   const imageUrls = Array.isArray(post.imageUrls) ? post.imageUrls : [];
   return {
@@ -77,26 +55,6 @@ export function decorateMapPost(post, selectedPostId = '') {
     distanceText: Number.isFinite(distance) ? formatDistance(distance) : '距离未知',
     isSelected: Boolean(selectedPostId && post.id === selectedPostId)
   };
-}
-
-export function buildNearbyPreviewPosts(posts, selectedPostId = '', limit = 3) {
-  return posts
-    .filter(isOpenPost)
-    .slice()
-    .sort((a, b) => {
-      const distanceDiff = safeDistance(a.distance) - safeDistance(b.distance);
-      if (distanceDiff !== 0) {
-        return distanceDiff;
-      }
-      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
-    })
-    .slice(0, limit)
-    .map((post, index) => ({
-      ...decorateMapPost(post, selectedPostId),
-      browseRank: index + 1,
-      browseHint: browseHintForPost(post, index),
-      previewTitle: previewTitle(post.title)
-    }));
 }
 
 export function buildActivities(posts, reactions) {

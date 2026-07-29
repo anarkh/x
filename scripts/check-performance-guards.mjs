@@ -97,7 +97,20 @@ function idsWithoutShareDemo(items) {
 }
 
 let postsStorageReads = 0;
+const consentStorage = {
+  privacy_user_agreement_consent: {
+    granted: true,
+    version: '2026-07-28',
+    at: now
+  },
+  privacy_policy_consent: {
+    granted: true,
+    version: '2026-07-28',
+    at: now
+  }
+};
 let storage = {
+  ...consentStorage,
   posts,
   user: {
     id: 'owner_user',
@@ -162,6 +175,7 @@ assert.equal(localDespiteConflictingSource[0].id, 'perf_post_1');
 postsStorageReads = 0;
 cloudCalls = 0;
 storage = {
+  ...consentStorage,
   posts,
   user: {
     id: 'owner_user',
@@ -225,6 +239,7 @@ assert.deepEqual(
 postsStorageReads = 0;
 cloudCalls = 0;
 storage = {
+  ...consentStorage,
   posts,
   user: {
     id: 'owner_user',
@@ -271,6 +286,7 @@ assert.equal(
 assert.equal(localAfterConflictingCloudRead[0].id, 'perf_post_1');
 
 storage = {
+  ...consentStorage,
   posts: [
     posts[0],
     {

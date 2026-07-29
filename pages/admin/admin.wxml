@@ -52,6 +52,53 @@
     </view>
   </view>
 
+  <view class="reported-comments-section">
+    <view class="section-head row between">
+      <view>
+        <view class="section-title">被举报评论</view>
+        <view class="muted">{{reportedComments.length}} 条举报记录</view>
+      </view>
+      <button wx:if="{{reportedCommentsLoading}}" class="ghost-button" disabled>加载中</button>
+      <button wx:else class="ghost-button" bindtap="loadReportedComments">刷新</button>
+    </view>
+
+    <view wx:if="{{reportedCommentsError && !reportedCommentsLoading}}" class="panel empty-panel">
+      <view class="empty-title">评论审核队列读取失败</view>
+      <view class="muted">{{reportedCommentsError}}</view>
+    </view>
+
+    <view wx:if="{{!reportedComments.length && !reportedCommentsLoading && !reportedCommentsError}}" class="panel empty-panel">
+      <view class="empty-title">暂无被举报评论</view>
+    </view>
+
+    <view wx:for="{{reportedComments}}" wx:key="id" class="panel reported-comment-card">
+      <view class="row between comment-card-head">
+        <view class="row admin-tags">
+          <text class="tag {{item.status === 'hidden' ? 'neutral' : 'danger'}}">{{item.statusText}}</text>
+          <text class="tag neutral">举报于 {{item.reportTimeText}}</text>
+        </view>
+        <text class="post-id">{{item.id}}</text>
+      </view>
+      <view class="reported-comment-body">{{item.bodyText}}</view>
+      <view class="comment-meta-row">
+        <text class="muted">{{item.authorText}}</text>
+        <text class="muted">举报 {{item.reportCount}} 次</text>
+        <text class="muted">最近原因 {{item.reportReasonText}}</text>
+        <text class="muted">任务 {{item.postId}}</text>
+      </view>
+      <view wx:if="{{item.canHide}}" class="admin-actions">
+        <button
+          class="hide-button {{busyCommentId === item.id ? 'busy' : ''}}"
+          data-id="{{item.id}}"
+          disabled="{{busyCommentId === item.id}}"
+          bindtap="hideComment"
+        >
+          {{busyCommentId === item.id ? '处理中' : '隐藏评论'}}
+        </button>
+      </view>
+    </view>
+  </view>
+
   <view class="panel search-panel">
     <view class="search-row">
       <input

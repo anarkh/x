@@ -228,6 +228,9 @@
           <text class="muted">{{item.createdText}}</text>
         </view>
         <view class="comment-body">{{item.body}}</view>
+        <view wx:if="{{!item.reportedByMe}}" class="comment-report-row">
+          <button class="comment-report-button" data-id="{{item.id}}" bindtap="openCommentReportDialog">举报</button>
+        </view>
       </view>
     </view>
   </view>
@@ -257,6 +260,32 @@
       <view class="row between comment-form-footer">
         <text class="muted">{{commentDraftLength}}/{{maxCommentLength}}</text>
         <button class="primary-button comment-submit" loading="{{commentSubmitting}}" disabled="{{commentSubmitting || !commentDraft}}" bindtap="submitComment">{{commentSubmitting ? '发送中' : '发送'}}</button>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{showCommentReportDialog}}" class="comment-dialog-mask" bindtap="closeCommentReportDialog">
+    <view class="comment-dialog" catchtap="stopDialogTap">
+      <view class="row between dialog-head">
+        <view>
+          <view class="section-title">举报评论</view>
+          <view class="muted">选择举报原因，我们会尽快处理</view>
+        </view>
+        <button class="ghost-button dialog-close" bindtap="closeCommentReportDialog">取消</button>
+      </view>
+      <view class="report-reason-list">
+        <button
+          wx:for="{{commentReportReasons}}"
+          wx:key="value"
+          class="report-reason-item {{commentReportReason === item.value ? 'active' : ''}}"
+          data-value="{{item.value}}"
+          disabled="{{commentReporting}}"
+          bindtap="selectCommentReportReason"
+        >{{item.label}}</button>
+      </view>
+      <view class="row between comment-form-footer">
+        <text class="muted">举报后该评论将被复核</text>
+        <button class="primary-button comment-submit" loading="{{commentReporting}}" disabled="{{commentReporting || !commentReportReason}}" bindtap="submitCommentReport">{{commentReporting ? '提交中' : '举报'}}</button>
       </view>
     </view>
   </view>

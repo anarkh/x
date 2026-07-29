@@ -1,11 +1,18 @@
 import { getCurrentUser, isAdmin, refreshAdminRole } from '../../utils/auth.js';
 import { feedbackTypeLabel, listFeedback } from '../../utils/feedback.js';
-import { hidePost, listAllPosts, resolvePost } from '../../utils/store.js';
+import { hideComment, hidePost, listAllPosts, listReportedComments, resolvePost } from '../../utils/store.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import { formatCreatedAt } from '../../utils/format.js';
 import { buildAdminReviewState, adminFilterOptions } from './admin-review.js';
 
 const app = getApp();
+const COMMENT_REPORT_REASON_LABELS = {
+  spam: '垃圾广告',
+  inappropriate: '内容不当',
+  advertising: '商业推广',
+  abuse: '辱骂攻击',
+  other: '其他'
+};
 
 function decorateFeedback(item) {
   return {
@@ -22,17 +29,34 @@ function briefPostTitle(post, fallbackId) {
   return title.length > 18 ? `${title.slice(0, 18)}...` : title;
 }
 
+function decorateReportedComment(comment) {
+  return {
+    ...comment,
+    authorText: comment.author || '附近用户',
+    createdText: formatCreatedAt(comment.createdAt),
+    reportTimeText: formatCreatedAt(comment.lastReportedAt),
+    bodyText: String(comment.body || '').trim(),
+    statusText: comment.status === 'hidden' ? '已隐藏' : '可见',
+    reportReasonText: COMMENT_REPORT_REASON_LABELS[comment.lastReportReason] || '未记录',
+    canHide: comment.status !== 'hidden'
+  };
+}
+
 Page({
   data: {
     authorized: false,
     query: '',
     activeFilter: 'needs_review',
     busyPostId: '',
+    busyCommentId: '',
     filterOptions: adminFilterOptions.map((item) => ({ ...item, count: 0 })),
     posts: [],
     visiblePosts: [],
     feedbacks: [],
     feedbackError: '',
+    reportedComments: [],
+    reportedCommentsLoading: false,
+    reportedCommentsError: '',
     stats: {
       total: 0,
       needsReview: 0,
@@ -84,6 +108,29 @@ Page({
       stats: reviewState.stats,
       filterOptions: reviewState.filterOptions
     });
+    this.loadReportedComments();
+  },
+
+  async loadReportedComments() {
+    this.setData({
+      reportedCommentsLoading: true,
+      reportedCommentsError: ''
+    });
+    try {
+      const comments = (await listReportedComments()).map(decorateReportedComment);
+      this.setData({
+        reportedComments: comments,
+        reportedCommentsError: ''
+      });
+    } catch (error) {
+      console.error('[admin] reported comments list failed', error);
+      this.setData({
+        reportedComments: [],
+        reportedCommentsError: '评论审核队列读取失败，请检查云函数和 post_comments 集合'
+      });
+    } finally {
+      this.setData({ reportedCommentsLoading: false });
+    }
   },
 
   applyFilters() {
@@ -179,6 +226,50 @@ Page({
           return;
         }
         await this.runPostAction(postId, () => resolvePost(postId), '已关闭');
+      }
+    });
+  },
+
+  async runCommentAction(commentId, action, successTitle) {
+    if (this.data.busyCommentId) {
+      return;
+    }
+    this.setData({ busyCommentId: commentId });
+    try {
+      const updated = await action();
+      if (!updated) {
+        throw new Error('Comment no longer exists or does not match the selected post');
+      }
+      await this.loadReportedComments();
+      if (successTitle) {
+        wx.showToast({ title: successTitle, icon: 'success' });
+      }
+    } catch (error) {
+      console.error('[admin] comment action failed', error);
+      wx.showToast({ title: '处理失败，请稍后再试', icon: 'none' });
+    } finally {
+      this.setData({ busyCommentId: '' });
+    }
+  },
+
+  hideComment(event) {
+    const commentId = event.currentTarget.dataset.id;
+    const comment = this.data.reportedComments.find((item) => item.id === commentId);
+    const body = comment ? comment.bodyText : '';
+    const briefBody = body.length > 20 ? `${body.slice(0, 20)}...` : body;
+    wx.showModal({
+      title: '隐藏评论',
+      content: `隐藏「${briefBody}」\nID：${commentId}\n普通用户不会再看到这条评论。`,
+      confirmText: '隐藏',
+      success: async (result) => {
+        if (!result.confirm) {
+          return;
+        }
+        await this.runCommentAction(
+          commentId,
+          () => hideComment(comment ? comment.postId : '', commentId),
+          '已隐藏'
+        );
       }
     });
   }

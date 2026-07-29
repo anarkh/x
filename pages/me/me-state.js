@@ -72,7 +72,7 @@ export function buildMeState({ user, posts = [], reactions = [], profileNeedsSet
   const openMyPosts = [];
   let resolvedCount = 0;
   posts.forEach((post) => {
-    if (!post.isMine && post.publisherId !== user.id) {
+    if (!post.isMine) {
       return;
     }
     myPosts.push(post);

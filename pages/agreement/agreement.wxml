@@ -1,0 +1,50 @@
+<view class="legal-page">
+  <view class="legal-content">
+    <view class="legal-title">街区任务用户协议</view>
+    <view class="legal-updated">版本：{{version}} · 更新日期：2026-07-28</view>
+
+    <view class="legal-section">
+      <view class="legal-h">一、服务说明</view>
+      <view class="legal-p">欢迎使用「街区任务」（以下简称"本服务"）。本服务由运营方提供，用于帮助用户在附近发布、确认、更新和关闭短时信息（如失物招领、地点动态、求助问答、打卡等）。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">二、账号与登录</view>
+      <view class="legal-p">你可以使用微信登录本服务。登录后，你可以发布任务、评论、进行确认/过时/举报等操作。你应当对自己发布的内容负责，不得发布违法、违规、侵犯他人权益的内容。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">三、用户行为规范</view>
+      <view class="legal-p">你不得利用本服务从事下列行为：</view>
+      <view class="legal-li">1. 发布违反法律法规、公序良俗的内容；</view>
+      <view class="legal-li">2. 发布虚假信息、骚扰、广告、垃圾信息；</view>
+      <view class="legal-li">3. 侵犯他人隐私、名誉、知识产权等合法权益；</view>
+      <view class="legal-li">4. 干扰本服务正常运行或试图获取未授权的数据。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">四、内容审核与处理</view>
+      <view class="legal-p">本地代码已接入微信内容安全接口，正式环境是否生效以真实 AppID、云函数部署和权限验证为准；服务也会对被举报内容进行审核。对违规内容，运营方有权隐藏、删除，并可对相关用户采取限制措施。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">五、免责声明</view>
+      <view class="legal-p">本服务仅提供信息展示平台，不对用户发布内容的真实性、准确性、完整性作出保证。因依赖任务内容造成的损失，由用户自行承担。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">六、协议变更</view>
+      <view class="legal-p">运营方可根据法律法规或业务需要修改本协议。版本更新后将重新展示并由你主动确认；不同意时可以停止登录、发布和互动。</view>
+    </view>
+
+    <view class="legal-section">
+      <view class="legal-h">七、隐私政策</view>
+      <view class="legal-p">个人信息处理规则、公开范围和撤回方式以《隐私政策》为准。</view>
+      <button class="legal-link-btn" bindtap="goPrivacy">继续阅读隐私政策</button>
+    </view>
+  </view>
+
+  <view class="legal-footer">
+    <button class="legal-btn" bindtap="agree">{{agreed ? '已同意本用户协议' : '仅同意本用户协议'}}</button>
+  </view>
+</view>
