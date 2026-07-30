@@ -92,12 +92,12 @@ assert.equal(selectedMarker.callout.borderWidth, 2);
 
 assert.match(
   mapWxml,
-  /<cover-view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="list-fab"[^>]+bindtap="showList"/,
-  'The map list entry should be a top-right cover-view so it is visible above the native map.'
+  /<view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="list-fab"[^>]+bindtap="showList"/,
+  'The map list entry should be a top-right same-layer view so it is visible and tappable above the native map.'
 );
 assert.match(
   mapWxml,
-  /<cover-view[^>]+class="[^"]*\bdiscover-tool-button\b[^"]*"[^>]+bindtap="discoverNearby"[\s\S]*<cover-image[^>]+class="[^"]*\bsearch-icon\b[^"]*"/,
+  /<view[^>]+class="[^"]*\bdiscover-tool-button\b[^"]*"[^>]+bindtap="discoverNearby"[\s\S]*<image[^>]+class="[^"]*\bsearch-icon\b[^"]*"/,
   'The discover nearby button should remain visible beside the locate button.'
 );
 assert.match(
@@ -105,7 +105,7 @@ assert.match(
   /\.map-tool-row\s*\{[\s\S]*?bottom:\s*calc\([\s\S]*?\}/,
   'Map tool buttons should sit at the lower-right of the map above the tabBar.'
 );
-assert.match(mapWxml, /<cover-view class="list-fab-line">列表 \{\{visiblePosts\.length\}\}<\/cover-view>/);
+assert.match(mapWxml, /<view class="list-fab-line">列表 \{\{visiblePosts\.length\}\}<\/view>/);
 assert.match(
   mapWxss,
   /\.list-fab-line\s*\{[\s\S]*?height:\s*70rpx;[\s\S]*?line-height:\s*70rpx;[\s\S]*?text-align:\s*center;[\s\S]*?\}/,
@@ -124,7 +124,7 @@ assert.match(
 );
 assert.match(
   mapWxml,
-  /<cover-view[^>]+wx:if="\{\{diagnosticVisible && !showList\}\}"[^>]+class="diagnostic-panel"/,
+  /<view[^>]+wx:if="\{\{diagnosticVisible && !showList\}\}"[^>]+class="diagnostic-panel"/,
   'The startup diagnostics panel should not cover the map after the focused return opens the list.'
 );
 assert.match(
@@ -134,7 +134,7 @@ assert.match(
 );
 assert.match(
   discoverNearbyBody,
-  /async discoverNearby\(\) \{[\s\S]*?const post = nextCandidates\[Math\.floor\(Math\.random\(\) \* nextCandidates\.length\)\];[\s\S]*?selectedPost:\s*decorateMapPost\(post,\s*post\.id\),[\s\S]*?\}, \(\) => this\.refresh\(\)\);/,
+  /async discoverNearby\(\) \{[\s\S]*?const post = nextCandidates\[Math\.floor\(Math\.random\(\) \* nextCandidates\.length\)\];[\s\S]*?selectedPost:\s*decorateMapPost\(post,\s*post\.id\),[\s\S]*?\},\s*\(\)\s*=>\s*\{[\s\S]*?this\.refresh\(\);[\s\S]*?\}\);/,
   'Discovery should decorate only the selected post before showing the selected card.'
 );
 assert.doesNotMatch(
