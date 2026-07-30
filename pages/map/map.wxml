@@ -22,7 +22,7 @@
     </view>
   </view>
 
-  <view wx:if="{{!showList}}" class="list-fab" bindtap="showList">
+  <view wx:if="{{!showList}}" class="list-fab" bindtap="showList" bindlongpress="toggleDiagnostics">
     <view class="list-fab-line">列表 {{visiblePosts.length}}</view>
   </view>
 

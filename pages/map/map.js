@@ -6,7 +6,12 @@ import {
 } from '../../utils/post-presenter.js';
 import config from '../../utils/config.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
-import { addDiagnostic, listDiagnostics } from '../../utils/diagnostics.js';
+import {
+  addDiagnostic,
+  listDiagnostics,
+  isDiagnosticsEnabled,
+  setDiagnosticsEnabled
+} from '../../utils/diagnostics.js';
 import { ensureLocationConsent, privacyConsentState } from '../../utils/privacy.js';
 
 const app = getApp();
@@ -54,7 +59,7 @@ Page({
     markers: [],
     showList: false,
     showLocation: false,
-    diagnosticVisible: true,
+    diagnosticVisible: isDiagnosticsEnabled(),
     diagnosticTitle: '地图启动中',
     bootStatus: '正在准备定位和附近信息',
     diagnosticLines: listDiagnostics()
@@ -397,6 +402,12 @@ Page({
     if (error) {
       addDiagnostic('map.runtime', error);
     }
+    // The map always has local fallback data, so a runtime error never leaves a
+    // blank screen. Keep the raw diagnostic surface hidden from shipped users;
+    // it stays recorded and is viewable once diagnostics are enabled.
+    if (!isDiagnosticsEnabled()) {
+      return;
+    }
     this.clearDiagnosticHideTimer();
     this.setData({
       diagnosticVisible: true,
@@ -404,6 +415,28 @@ Page({
       bootStatus: status || '',
       diagnosticLines: listDiagnostics()
     });
+  },
+
+  // Hidden debug affordance: long-press the list button to toggle the runtime
+  // diagnostics panel. Off by default so shipped users never see it; useful for
+  // reading cloud errors directly on a real device during verification.
+  toggleDiagnostics() {
+    const next = !isDiagnosticsEnabled();
+    setDiagnosticsEnabled(next);
+    if (next) {
+      this.clearDiagnosticHideTimer();
+      this.setData({
+        diagnosticVisible: true,
+        diagnosticTitle: '运行诊断已开启',
+        bootStatus: '长按“列表”可再次关闭',
+        diagnosticLines: listDiagnostics()
+      });
+      wx.showToast({ title: '诊断已开启', icon: 'none' });
+      return;
+    }
+    this.clearDiagnosticHideTimer();
+    this.setData({ diagnosticVisible: false });
+    wx.showToast({ title: '诊断已关闭', icon: 'none' });
   },
 
   hideDiagnosticsSoon() {

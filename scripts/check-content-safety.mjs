@@ -167,6 +167,18 @@ assert.deepEqual(
 
 assert.match(
   cloudSource,
+  /const CONTENT_SECURITY_KEYWORDS = \[/,
+  'Cloud function should define a keyword blacklist as defense-in-depth before msgSecCheck.'
+);
+
+assert.match(
+  cloudSource,
+  /async function checkTextContent\(text, scene, openid\) \{[\s\S]*?for \(const keyword of CONTENT_SECURITY_KEYWORDS\) \{[\s\S]*?if \(lower\.includes\(keyword\.toLowerCase\(\)\)\) \{[\s\S]*?throw contentSecurityError\(scene\);[\s\S]*?\}[\s\S]*?\}[\s\S]*?cloud\.openapi\.security\.msgSecCheck/,
+  'checkTextContent should reject blacklisted keywords before calling msgSecCheck.'
+);
+
+assert.match(
+  cloudSource,
   /async function checkTextContent\(text, scene, openid\) \{[\s\S]*?cloud\.openapi\.security\.msgSecCheck\(\{[\s\S]*?content: text,[\s\S]*?version: 2,[\s\S]*?scene: CONTENT_SECURITY_SCENES\[scene\],[\s\S]*?openid[\s\S]*?\}\)/,
   'checkTextContent should call msgSecCheck v2 with content, scene, and the trusted caller openid.'
 );

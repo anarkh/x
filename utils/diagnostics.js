@@ -1,5 +1,26 @@
 const DIAGNOSTICS_KEY = 'runtime_diagnostics';
+const DIAGNOSTICS_ENABLED_KEY = 'diagnostics_enabled';
 const MAX_ENTRIES = 12;
+
+// Debug-only visibility switch for the runtime diagnostics panel. Off by
+// default and persisted locally, so shipped users never see the startup panel
+// or raw error log unless it is deliberately enabled (long-press gesture).
+export function isDiagnosticsEnabled() {
+  try {
+    return wx.getStorageSync(DIAGNOSTICS_ENABLED_KEY) === true;
+  } catch (storageError) {
+    return false;
+  }
+}
+
+export function setDiagnosticsEnabled(enabled) {
+  try {
+    wx.setStorageSync(DIAGNOSTICS_ENABLED_KEY, Boolean(enabled));
+  } catch (storageError) {
+    // A debug toggle must never become the reason the app fails.
+  }
+  return Boolean(enabled);
+}
 
 function compactText(value) {
   return String(value || '')
