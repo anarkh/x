@@ -106,7 +106,7 @@ export function ensureLocationConsent() {
         title: '请先阅读隐私政策',
         content: '位置信息属于敏感个人信息。请先阅读处理者、公开范围和权利说明，再单独决定是否同意定位。',
         confirmText: '去阅读',
-        cancelText: '使用默认位置',
+        cancelText: '暂不',
         success: (result) => {
           if (result.confirm) {
             wx.navigateTo({ url: '/pages/privacy/privacy?consent=1' });
@@ -124,7 +124,7 @@ export function ensureLocationConsent() {
     wx.showModal({
       title: '单独同意位置信息处理',
       content: LOCATION_CONSENT_TEXT,
-      confirmText: '同意并定位',
+      confirmText: '同意定位',
       cancelText: '拒绝',
       success: (result) => {
         const granted = Boolean(result.confirm);

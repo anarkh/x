@@ -7,7 +7,7 @@ import {
 import config from '../../utils/config.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import { addDiagnostic, listDiagnostics } from '../../utils/diagnostics.js';
-import { ensureLocationConsent } from '../../utils/privacy.js';
+import { ensureLocationConsent, privacyConsentState } from '../../utils/privacy.js';
 
 const app = getApp();
 const categoryOptions = [
@@ -93,6 +93,22 @@ Page({
     } catch (error) {
       this.showDiagnostics('底部导航同步失败', '自定义 tabBar 初始化异常', error);
     }
+    // Resume the locate flow after the user came back from granting consent.
+    if (this.pendingLocateAfterConsent) {
+      this.pendingLocateAfterConsent = false;
+      if (privacyConsentState().legal) {
+        // Defer past the navigate-back transition: a wx.showModal fired
+        // synchronously in onShow (the location-consent prompt) is silently
+        // dropped while the page is still animating back, which would make
+        // locate fail without ever prompting. Wait for the transition to settle.
+        setTimeout(() => {
+          if (this.mapPageActive) {
+            this.locateCurrent();
+          }
+        }, 350);
+        return;
+      }
+    }
     if (this.initialLocationPending) {
       return;
     }
@@ -120,7 +136,42 @@ Page({
     this.clearDiagnosticHideTimer();
   },
 
+  // The native <map> only recenters when its bound latitude/longitude actually
+  // change. Because we never write map pans back into data.center, a fresh
+  // location can equal the current data.center (identical after rounding), so
+  // setData alone is a no-op. Move the map imperatively so recenter always works.
+  moveMapToCenter(center) {
+    if (!center || !this.mapContext || typeof this.mapContext.moveToLocation !== 'function') {
+      return;
+    }
+    this.mapContext.moveToLocation({
+      latitude: center.latitude,
+      longitude: center.longitude
+    });
+  },
+
   async locateCurrent() {
+    // Fresh clients have no stored legal consent yet. The user agreement and
+    // privacy policy must be read and accepted on the dedicated page (a
+    // compliance requirement, not something a map toast can grant), so route
+    // there and resume locating automatically when the user returns consented.
+    if (!privacyConsentState().legal) {
+      wx.showModal({
+        title: '需要先同意隐私政策',
+        content: '“回到当前位置”会使用你的位置信息。请先阅读并同意《用户协议》和《隐私政策》，同意后将自动为你定位。',
+        confirmText: '去同意',
+        cancelText: '暂不',
+        success: (result) => {
+          if (result.confirm) {
+            this.pendingLocateAfterConsent = true;
+            wx.navigateTo({ url: '/pages/privacy/privacy?consent=1' });
+            return;
+          }
+          wx.showToast({ title: '未同意隐私政策，继续使用默认位置', icon: 'none' });
+        }
+      });
+      return;
+    }
     this.initialLocationPending = true;
     this.locationRequestId = (this.locationRequestId || 0) + 1;
     const locationRequestId = this.locationRequestId;
@@ -131,17 +182,18 @@ Page({
     }
     if (!consented) {
       addDiagnostic('map.getLocation.declined', 'using default center');
-      this.setBootStatus('未授权定位，继续使用默认位置');
       this.initialLocationPending = false;
+      wx.showToast({ title: '未授权定位，继续使用默认位置', icon: 'none' });
       this.refresh();
       return;
     }
-    this.setBootStatus('正在获取当前位置');
+    wx.showLoading({ title: '正在定位…', mask: true });
     wx.getLocation({
       type: 'gcj02',
       success: (location) => {
         if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
           this.initialLocationPending = false;
+          wx.hideLoading();
           return;
         }
         addDiagnostic('map.getLocation.success', 'location ready');
@@ -153,23 +205,62 @@ Page({
         app.globalData.center = center;
         this.setData({ center, showLocation: true, mapRegion: null }, () => {
           if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
+            wx.hideLoading();
             return;
           }
+          this.moveMapToCenter(center);
           this.initialLocationPending = false;
+          wx.hideLoading();
+          wx.showToast({ title: '已回到当前位置', icon: 'success' });
           this.refresh();
         });
       },
       fail: (error) => {
         if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
           this.initialLocationPending = false;
+          wx.hideLoading();
           return;
         }
         addDiagnostic('map.getLocation.fail', error || 'using default center');
-        this.setBootStatus('定位未授权或暂不可用，继续使用默认位置');
         this.initialLocationPending = false;
-        this.refresh();
+        wx.hideLoading();
+        this.handleLocateFailure(error);
       }
     });
+  },
+
+  // getLocation fails silently when the WeChat system location permission was
+  // previously denied (app-level consent alone does not grant it). Surface the
+  // failure and offer a one-tap route into settings so the button is never dead.
+  handleLocateFailure(error) {
+    const message = (error && error.errMsg) || '';
+    const denied = /auth deny|authorize|permission|scope/i.test(message);
+    if (denied) {
+      wx.showModal({
+        title: '需要定位权限',
+        content: '“回到当前位置”需要在微信中允许获取你的位置。是否前往设置开启？',
+        confirmText: '去设置',
+        cancelText: '暂不',
+        success: (result) => {
+          if (!result.confirm) {
+            return;
+          }
+          wx.openSetting({
+            success: (settingResult) => {
+              const granted = settingResult
+                && settingResult.authSetting
+                && settingResult.authSetting['scope.userLocation'];
+              if (granted) {
+                this.locateCurrent();
+              }
+            }
+          });
+        }
+      });
+      return;
+    }
+    wx.showToast({ title: '定位暂不可用，继续使用默认位置', icon: 'none' });
+    this.refresh();
   },
 
   async refresh() {
@@ -459,7 +550,10 @@ Page({
       showList: false,
       selectedPost: decorateMapPost(post, post.id),
       mapRegion: null
-    }, () => this.refresh());
+    }, () => {
+      this.moveMapToCenter(center);
+      this.refresh();
+    });
   },
 
   focusPost(event) {
@@ -477,7 +571,10 @@ Page({
       showList: false,
       selectedPost: post,
       mapRegion: null
-    }, () => this.refresh());
+    }, () => {
+      this.moveMapToCenter(center);
+      this.refresh();
+    });
   },
 
   showList() {

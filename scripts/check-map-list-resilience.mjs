@@ -77,14 +77,14 @@ const markButton = ruleFor('.post-card .mark-button');
 
 const wxmlChecks = [
   ['map page open state class', /<view[^>]+class="map-page \{\{showList \? 'list-open' : ''\}\}"/],
-  ['cover-view map tool row', /<cover-view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="map-tool-row"/],
-  ['discover nearby tool button', /<cover-view[^>]+class="[^"]*\bdiscover-tool-button\b[^"]*"[^>]+bindtap="discoverNearby"[\s\S]*<cover-image[^>]+class="[^"]*\bsearch-icon\b[^"]*"/],
-  ['cover-view top-right list entry', /<cover-view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="list-fab"[^>]+bindtap="showList"/],
-  ['single-line aligned list count', /<cover-view[^>]+class="[^"]*\blist-fab-line\b[^"]*"[^>]*>列表 \{\{visiblePosts\.length\}\}<\/cover-view>/],
-  ['cover-view selected task card', /<cover-view[^>]+wx:if="\{\{selectedPost && !showList\}\}"[^>]+class="selected-card"/],
-  ['selected task card cover image', /<cover-image[^>]+wx:if="\{\{selectedPost\.coverImage\}\}"[^>]+class="[^"]*\bselected-thumb\b[^"]*"[^>]+src="\{\{selectedPost\.coverImage\}\}"/],
-  ['selected task card close control', /<cover-view[^>]+class="[^"]*\bselected-close\b[^"]*"[^>]+bindtap="clearSelectedPost"/],
-  ['selected task card detail control', /<cover-view[^>]+class="[^"]*\bselected-detail\b[^"]*"[^>]+data-id="\{\{selectedPost\.id\}\}"[^>]+bindtap="openDetail"/],
+  ['map tool row', /<view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="map-tool-row"/],
+  ['discover nearby tool button', /<view[^>]+class="[^"]*\bdiscover-tool-button\b[^"]*"[^>]+bindtap="discoverNearby"[\s\S]*<image[^>]+class="[^"]*\bsearch-icon\b[^"]*"/],
+  ['top-right list entry', /<view[^>]+wx:if="\{\{!showList\}\}"[^>]+class="list-fab"[^>]+bindtap="showList"/],
+  ['single-line aligned list count', /<view[^>]+class="[^"]*\blist-fab-line\b[^"]*"[^>]*>列表 \{\{visiblePosts\.length\}\}<\/view>/],
+  ['selected task card', /<view[^>]+wx:if="\{\{selectedPost && !showList\}\}"[^>]+class="selected-card"/],
+  ['selected task card image', /<image[^>]+wx:if="\{\{selectedPost\.coverImage\}\}"[^>]+class="[^"]*\bselected-thumb\b[^"]*"[^>]+src="\{\{selectedPost\.coverImage\}\}"/],
+  ['selected task card close control', /<view[^>]+class="[^"]*\bselected-close\b[^"]*"[^>]+bindtap="clearSelectedPost"/],
+  ['selected task card detail control', /<view[^>]+class="[^"]*\bselected-detail\b[^"]*"[^>]+data-id="\{\{selectedPost\.id\}\}"[^>]+bindtap="openDetail"/],
   ['list drawer container', /<view[^>]+class="[^"]*\blist-drawer\b[^"]*\bopen\b[^"]*"/],
   ['task list scroll-view', /<scroll-view[^>]+class="[^"]*\bpost-list\b[^"]*"[^>]*scroll-y/],
   ['task card repeat container', /<view[^>]+wx:for="\{\{visiblePosts\}\}"[^>]+class="[^"]*\bpost-card\b[^"]*"/],
@@ -111,8 +111,12 @@ expect(
   'WXML should keep category/status tags immediately after the title in the title row'
 );
 expect(
-  !hasWxml(/<view[^>]+class="[^"]*\bselected-card\b/) && !hasWxml(/<button[^>]+class="[^"]*\bselected-detail\b/),
-  'WXML selected task card must not use ordinary view/button over the native map'
+  hasWxml(/<view[^>]+class="[^"]*\bselected-card\b/) && hasWxml(/<view[^>]+class="[^"]*\bselected-detail\b/),
+  'WXML selected task card must use same-layer view over the native map so taps are received'
+);
+expect(
+  !hasWxml(/<cover-view/) && !hasWxml(/<cover-image/),
+  'WXML map overlays must not use cover-view/cover-image, which swallow taps over the native map on device'
 );
 
 expect(mapPage, 'WXSS missing .map-page rule');
@@ -151,7 +155,7 @@ expect(discoverToolButton, 'WXSS missing .discover-tool-button rule');
 expect(
   hasDecl(discoverToolButton, /background:\s*#EA580C;/)
     && hasDecl(discoverToolButton, /margin-left:\s*16rpx;/),
-  'WXSS .discover-tool-button should stay visible beside the locate button with a solid cover-view-safe background'
+  'WXSS .discover-tool-button should stay visible beside the locate button with a solid opaque background'
 );
 
 expect(listOpenTaskMap, 'WXSS missing .map-page.list-open .task-map rule');
@@ -171,7 +175,7 @@ expect(
       /background:\s*rgba\(255,\s*254,\s*250,\s*0\.96\);/,
       /background:\s*rgba\(255,\s*255,\s*255,\s*0\.96\);/
     ]),
-  'WXSS .list-fab should be a compact top-right cover-view list button above the native map'
+  'WXSS .list-fab should be a compact top-right list button above the native map'
 );
 
 expect(listFabLine, 'WXSS missing .list-fab-line rule');
@@ -192,7 +196,7 @@ expect(
     /z-index:\s*7;/,
     /background:\s*rgba\(255,\s*255,\s*255,\s*0\.98\);/
   ]),
-  'WXSS .selected-card should be a cover-view layer above the map tools without covering them'
+  'WXSS .selected-card should be an overlay layer above the map tools without covering them'
 );
 expect(selectedHead, 'WXSS missing .selected-head rule');
 expect(
@@ -201,14 +205,14 @@ expect(
     /align-items:\s*flex-start;/,
     /gap:\s*16rpx;/
   ]),
-  'WXSS .selected-head should use cover-view-safe flex layout'
+  'WXSS .selected-head should use a robust flex layout'
 );
 expect(selectedDetail, 'WXSS missing .selected-detail rule');
 expect(hasDecl(selectedDetail, /line-height:\s*76rpx;/), 'WXSS .selected-detail should be tappable without relying on button layout');
 expect(selectedClose, 'WXSS missing .selected-close rule');
 expect(hasDecl(selectedClose, /line-height:\s*52rpx;/), 'WXSS .selected-close should be tappable without relying on button layout');
 
-const coverViewCriticalRules = [
+const overlayCriticalRules = [
   ['.map-tool-row', mapToolRow],
   ['.map-tool-button', mapToolButton],
   ['.discover-tool-button', discoverToolButton],
@@ -224,9 +228,8 @@ const coverViewCriticalRules = [
   ['.selected-close', selectedClose]
 ];
 
-for (const [selector, rule] of coverViewCriticalRules) {
+for (const [selector, rule] of overlayCriticalRules) {
   expect(rule, `WXSS missing ${selector} rule`);
-  expect(!/var\(/.test(rule), `WXSS ${selector} should not use CSS variables because it styles cover-view over the native map`);
 }
 
 expect(listOpenDrawer, 'WXSS missing .map-page.list-open .list-drawer rule');

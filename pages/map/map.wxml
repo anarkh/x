@@ -13,47 +13,47 @@
     bindtap="onMapTap"
   />
 
-  <cover-view wx:if="{{!showList}}" class="map-tool-row">
-    <cover-view class="map-tool-button clear-tool-button" aria-label="返回当前位置" bindtap="locateCurrent">
-      <cover-image class="map-tool-icon locate-icon" src="/assets/icons/map-locate.png" mode="aspectFit" />
-    </cover-view>
-    <cover-view class="map-tool-button discover-tool-button" aria-label="找一找附近内容" bindtap="discoverNearby">
-      <cover-image class="map-tool-icon search-icon" src="/assets/icons/map-search.png" mode="aspectFit" />
-    </cover-view>
-  </cover-view>
+  <view wx:if="{{!showList}}" class="map-tool-row">
+    <view class="map-tool-button clear-tool-button" aria-label="返回当前位置" bindtap="locateCurrent">
+      <image class="map-tool-icon locate-icon" src="/assets/icons/map-locate.png" mode="aspectFit" />
+    </view>
+    <view class="map-tool-button discover-tool-button" aria-label="找一找附近内容" bindtap="discoverNearby">
+      <image class="map-tool-icon search-icon" src="/assets/icons/map-search.png" mode="aspectFit" />
+    </view>
+  </view>
 
-  <cover-view wx:if="{{!showList}}" class="list-fab" bindtap="showList">
-    <cover-view class="list-fab-line">列表 {{visiblePosts.length}}</cover-view>
-  </cover-view>
+  <view wx:if="{{!showList}}" class="list-fab" bindtap="showList">
+    <view class="list-fab-line">列表 {{visiblePosts.length}}</view>
+  </view>
 
-  <cover-view wx:if="{{diagnosticVisible && !showList}}" class="diagnostic-panel">
-    <cover-view class="diagnostic-title">{{diagnosticTitle}}</cover-view>
-    <cover-view class="diagnostic-status">{{bootStatus}}</cover-view>
-    <cover-view wx:for="{{diagnosticLines}}" wx:key="index" class="diagnostic-line">{{item}}</cover-view>
-    <cover-view class="diagnostic-actions">
-      <cover-view class="diagnostic-action primary" bindtap="retryFromDiagnostics">重试</cover-view>
-      <cover-view class="diagnostic-action" bindtap="hideDiagnostics">隐藏</cover-view>
-    </cover-view>
-  </cover-view>
+  <view wx:if="{{diagnosticVisible && !showList}}" class="diagnostic-panel">
+    <view class="diagnostic-title">{{diagnosticTitle}}</view>
+    <view class="diagnostic-status">{{bootStatus}}</view>
+    <view wx:for="{{diagnosticLines}}" wx:key="index" class="diagnostic-line">{{item}}</view>
+    <view class="diagnostic-actions">
+      <view class="diagnostic-action primary" bindtap="retryFromDiagnostics">重试</view>
+      <view class="diagnostic-action" bindtap="hideDiagnostics">隐藏</view>
+    </view>
+  </view>
 
-  <cover-view wx:if="{{selectedPost && !showList}}" class="selected-card">
-    <cover-view class="selected-head {{selectedPost.coverImage ? 'with-thumb' : ''}}">
-      <cover-view class="selected-main">
-        <cover-view class="selected-tags">
-          <cover-view class="selected-tag">{{selectedPost.categoryText}}</cover-view>
-          <cover-view wx:if="{{selectedPost.intentText}}" class="selected-tag neutral">{{selectedPost.intentText}}</cover-view>
-          <cover-view wx:if="{{selectedPost.status !== 'active'}}" class="selected-tag {{selectedPost.status === 'stale' ? 'warn' : ''}} {{selectedPost.status === 'resolved' ? 'done' : ''}} {{selectedPost.status === 'expired' ? 'neutral' : ''}}">{{selectedPost.statusText}}</cover-view>
-        </cover-view>
-        <cover-view class="selected-title">{{selectedPost.title}}</cover-view>
-        <cover-view class="selected-meta">{{selectedPost.placeName}} · {{selectedPost.distanceText}} · {{selectedPost.confirmationText}}</cover-view>
-      </cover-view>
-      <cover-image wx:if="{{selectedPost.coverImage}}" class="selected-thumb" src="{{selectedPost.coverImage}}" mode="aspectFill" />
-      <cover-view class="selected-close" aria-label="收起" bindtap="clearSelectedPost">×</cover-view>
-    </cover-view>
-    <cover-view class="selected-actions">
-      <cover-view class="selected-detail" data-id="{{selectedPost.id}}" bindtap="openDetail">详情</cover-view>
-    </cover-view>
-  </cover-view>
+  <view wx:if="{{selectedPost && !showList}}" class="selected-card">
+    <view class="selected-head {{selectedPost.coverImage ? 'with-thumb' : ''}}">
+      <view class="selected-main">
+        <view class="selected-tags">
+          <view class="selected-tag">{{selectedPost.categoryText}}</view>
+          <view wx:if="{{selectedPost.intentText}}" class="selected-tag neutral">{{selectedPost.intentText}}</view>
+          <view wx:if="{{selectedPost.status !== 'active'}}" class="selected-tag {{selectedPost.status === 'stale' ? 'warn' : ''}} {{selectedPost.status === 'resolved' ? 'done' : ''}} {{selectedPost.status === 'expired' ? 'neutral' : ''}}">{{selectedPost.statusText}}</view>
+        </view>
+        <view class="selected-title">{{selectedPost.title}}</view>
+        <view class="selected-meta">{{selectedPost.placeName}} · {{selectedPost.distanceText}} · {{selectedPost.confirmationText}}</view>
+      </view>
+      <image wx:if="{{selectedPost.coverImage}}" class="selected-thumb" src="{{selectedPost.coverImage}}" mode="aspectFill" />
+      <view class="selected-close" aria-label="收起" bindtap="clearSelectedPost">×</view>
+    </view>
+    <view class="selected-actions">
+      <view class="selected-detail" data-id="{{selectedPost.id}}" bindtap="openDetail">详情</view>
+    </view>
+  </view>
 
   <view wx:if="{{showList}}" class="drawer-mask" bindtap="hideList"></view>
   <view wx:if="{{showList}}" class="list-drawer open">
