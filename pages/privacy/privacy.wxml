@@ -4,7 +4,7 @@
     <view class="legal-updated">版本：{{version}} · 更新日期：2026-07-31</view>
 
     <view class="legal-warning">
-      云环境实际地域须在绑定的 CloudBase 环境核验后写入第五条；其余处理者、联系方式与保存期限已确认。
+      云环境已于 2026-07-31 核验：腾讯云开发 ap-shanghai（中国大陆上海）地域；数据库、云存储和云函数与环境地域一致。
     </view>
 
     <view class="legal-section">
@@ -40,7 +40,7 @@
 
     <view class="legal-section">
       <view class="legal-h">五、存储与期限</view>
-      <view class="legal-li">1. 云端数据保存在实际绑定的 CloudBase 环境；具体地域必须在真实环境核验后写入正式政策。</view>
+      <view class="legal-li">1. 云端数据保存在腾讯云开发 ap-shanghai（中国大陆上海）地域。2026-07-31 已通过 CloudBase 环境详情核验，数据库、云存储和云函数均位于该地域。</view>
       <view class="legal-li">2. 我们通过每日运行的清理任务对到期数据做归档处理：到期数据会被标记为已归档并停止在小程序内展示、不再进入业务查询，但仍按法规要求在云端留存，不会被主动物理删除。归档窗口为：任务及其评论、信任动作在任务过期或关闭满 180 天后归档；反馈与个人信息权利申请（含你填写的联系方式）在 180 天后归档；分享归因等运行日志在 90 天后归档。评论、信任动作随所属任务一并归档，不再单独展示。</view>
       <view class="legal-li">3. 本机访客资料、同意记录和本地示例互动保存在微信本地存储中，通常持续到你清理小程序数据或卸载。</view>
     </view>

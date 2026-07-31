@@ -1,5 +1,21 @@
 # 部署与运行
 
+## 当前云环境
+
+2026-07-31 使用 CloudBase CLI 只读核验：
+
+| 项目 | 核验结果 |
+| --- | --- |
+| 环境 ID | `cloud1-d4ga42hl16934fbdf` |
+| 状态 | `NORMAL` |
+| 地域 | `ap-shanghai`（中国大陆上海） |
+| 数据库 | `RUNNING`，`ap-shanghai` |
+| 云存储 | `NORMAL`，`ap-shanghai` |
+| 云函数命名空间 | `ap-shanghai` |
+| 静态存储 | `online`，`ap-shanghai` |
+
+地域是平台实时元数据，不从环境 ID 推断。切换环境或迁移资源后必须重新执行详情核验。
+
 ## CloudBase 资源
 
 正式共享模式需要：
@@ -29,6 +45,7 @@
 
 - `cloudfunctions/posts`
 - `cloudfunctions/getMyRole`
+- `cloudfunctions/dataRetention`
 
 `posts/config.json` 必须声明：
 
@@ -37,6 +54,10 @@
 
 部署后权限可能存在缓存延迟。必须分别验证正常文本、`review/risky`、错误码 `87014`、
 权限缺失和图片超限/异常，而不是只验证一次成功请求。
+
+`dataRetention` 每日 03:17 运行归档任务：任务及其评论/信任动作、反馈在到期 180 天后
+标记为 `retired`，分享归因日志在 90 天后标记为 `retired`。归档数据停止进入业务查询，
+但不会被主动物理删除；部署后必须确认 `dailyRetentionSweep` 定时触发器存在。
 
 ## 云存储
 

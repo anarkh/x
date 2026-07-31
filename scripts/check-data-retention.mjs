@@ -159,5 +159,15 @@ assert.match(
   /dataRetention/,
   'CLOUDBASE_DEPLOY.md should document deploying the dataRetention function.'
 );
+assert.match(
+  deployManual,
+  /自动归档到期数据/,
+  'CLOUDBASE_DEPLOY.md should describe the retention job as archival.'
+);
+assert.doesNotMatch(
+  deployManual,
+  /自动删除到期数据/,
+  'CLOUDBASE_DEPLOY.md must not contradict the archive-only retention contract.'
+);
 
 console.log('Data retention checks passed.');
