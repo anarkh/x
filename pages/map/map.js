@@ -1,4 +1,4 @@
-import { listPosts } from '../../utils/store.js';
+import { listPosts, canUseCloudPosts } from '../../utils/store.js';
 import { markerFromPost } from '../../utils/geo.js';
 import {
   decorateMapPost,
@@ -279,7 +279,9 @@ Page({
       if (requestId !== this.postsRequestId) {
         return;
       }
-      const launchFocus = this.consumeLaunchFocus(posts);
+      const launchFocus = this.consumeLaunchFocus(posts, {
+        allowDeferToCloud: canUseCloudPosts()
+      });
       if (launchFocus) {
         this.pendingSelectedPost = launchFocus.post;
         const center = {
@@ -299,11 +301,13 @@ Page({
           }
           this.applyPostFilters(posts, 'all', null);
           this.hideDiagnostics();
+          this.refreshFromCloud(this.data.center);
         });
         return;
       }
       this.applyPostFilters(posts, this.data.activeCategory, this.data.mapRegion);
       this.hideDiagnosticsSoon();
+      this.refreshFromCloud(this.data.center);
     } catch (error) {
       if (requestId === this.postsRequestId) {
         this.showDiagnostics('地图加载失败', '附近信息加载失败，已记录最近错误', error);
@@ -311,25 +315,96 @@ Page({
     }
   },
 
+  // Local-first, cloud-second: buildPosts paints instantly from the local seed
+  // (locked by check-map-feed), then this optional takeover pulls the shared
+  // cloud feed so users actually see other people's tasks. It is a no-op unless
+  // cloud is configured, ready, and the user has accepted the current legal
+  // consents, so the local-only experience is unchanged when cloud is off.
+  async refreshFromCloud(center) {
+    if (!this.mapPageActive || !canUseCloudPosts()) {
+      return;
+    }
+    // Share the postsRequestId counter with refresh() so the latest load —
+    // local or cloud — always wins and a stale cloud result is dropped.
+    const requestId = this.nextPostsRequestId();
+    try {
+      const posts = await listPosts(center);
+      if (!this.mapPageActive || requestId !== this.postsRequestId) {
+        return;
+      }
+      // A share deep link may target a cloud-only task the local paint could not
+      // see; the cloud feed is the last chance, so report a genuine miss here.
+      const launchFocus = this.consumeLaunchFocus(posts, { allowDeferToCloud: false });
+      if (launchFocus) {
+        this.pendingSelectedPost = launchFocus.post;
+        const focusCenter = {
+          latitude: launchFocus.post.latitude,
+          longitude: launchFocus.post.longitude,
+          name: 'selected'
+        };
+        app.globalData.center = focusCenter;
+        this.setData({
+          center: focusCenter,
+          activeCategory: 'all',
+          showList: launchFocus.showList,
+          mapRegion: null
+        }, () => {
+          if (!this.mapPageActive || requestId !== this.postsRequestId) {
+            return;
+          }
+          this.moveMapToCenter(focusCenter);
+          this.applyPostFilters(posts, 'all', null);
+          this.hideDiagnostics();
+        });
+        return;
+      }
+      this.applyPostFilters(this.mergeSelectedLocalPost(posts), this.data.activeCategory, this.data.mapRegion);
+    } catch (error) {
+      // The local paint already succeeded, so a cloud failure only gets recorded.
+      addDiagnostic('map.refreshFromCloud', error);
+    }
+  },
+
+  // Keep a deep-linked or tapped task that only exists in the local seed (e.g.
+  // the manual-share demo fixture) present after the cloud feed takes over, so
+  // the takeover never yanks the user's current selection out from under them.
+  mergeSelectedLocalPost(cloudPosts) {
+    const selectedId = (this.pendingSelectedPost && this.pendingSelectedPost.id)
+      || (this.data.selectedPost && this.data.selectedPost.id)
+      || '';
+    if (!selectedId || cloudPosts.some((post) => post.id === selectedId)) {
+      return cloudPosts;
+    }
+    const localPost = this.posts.find((post) => post.id === selectedId);
+    return localPost ? [localPost, ...cloudPosts] : cloudPosts;
+  },
+
   async buildPosts(center) {
     // Keep the map first paint independent from cloud/network startup timing.
     return listPosts(center, { localOnly: true });
   },
 
-  consumeLaunchFocus(posts) {
+  consumeLaunchFocus(posts, options = {}) {
     const focus = this.pendingLaunchFocus;
     if (!focus || !focus.id) {
       return null;
     }
-    this.pendingLaunchFocus = null;
     const post = posts.find((item) => item.id === focus.id);
     if (!post) {
+      // The local paint may not contain a cloud-only task yet. Keep the pending
+      // focus so the cloud takeover can resolve it, and only report a real miss
+      // once no further load can find it.
+      if (options.allowDeferToCloud) {
+        return null;
+      }
+      this.pendingLaunchFocus = null;
       wx.showToast({
         title: '未找到这条任务',
         icon: 'none'
       });
       return null;
     }
+    this.pendingLaunchFocus = null;
     return {
       post,
       showList: focus.showList

@@ -131,6 +131,13 @@ function cloudConfigured() {
   return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
 }
 
+// Public gate for callers (e.g. the map) that want to run an optional cloud
+// takeover only when a cloud read would actually reach the backend: cloud is
+// configured, ready, and the user has accepted the current legal consents.
+export function canUseCloudPosts() {
+  return shouldUseCloud();
+}
+
 function isCloudFallbackError(error) {
   const message = String(error && (error.errMsg || error.message || ''));
   const errCode = Number(error && error.errCode);
