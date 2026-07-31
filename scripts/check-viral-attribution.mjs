@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
+// Track the live policy version so a version bump never silently breaks the
+// consent fixture (which would flip cloud-gated behavior under test).
+const { AGREEMENT_VERSION, PRIVACY_POLICY_VERSION } = await import('../utils/privacy.js');
+
 const consentStorage = new Map();
-const consentVersion = '2026-07-28';
 function grantLegalConsent() {
   consentStorage.set('privacy_user_agreement_consent', {
     granted: true,
-    version: consentVersion,
+    version: AGREEMENT_VERSION,
     at: Date.now()
   });
   consentStorage.set('privacy_policy_consent', {
     granted: true,
-    version: consentVersion,
+    version: PRIVACY_POLICY_VERSION,
     at: Date.now()
   });
 }

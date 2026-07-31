@@ -71,7 +71,7 @@
 
 ---
 
-## 步骤 C · 部署 2 个云函数
+## 步骤 C · 部署 3 个云函数
 
 在 **DevTools** 里（不是控制台）：确保项目已用正式 AppID 打开，右下角云开发已关联到
 `cloud1-d4ga42hl16934fbdf`。
@@ -79,12 +79,21 @@
 1. 左侧资源管理器展开 `cloudfunctions/`。
 2. 右键 `posts` 文件夹 → **"上传并部署：云端安装依赖（不上传 node_modules）"**。
 3. 右键 `getMyRole` 文件夹 → 同样操作。
+4. 右键 `dataRetention` 文件夹 → 同样操作。
 
-两个函数依赖均为 `wx-server-sdk@3.0.4`，选"云端安装依赖"即可，无需本地 `npm install`。
+三个函数依赖均为 `wx-server-sdk@3.0.4`，选"云端安装依赖"即可，无需本地 `npm install`。
 
 **`posts` 的内容安全权限**：`cloudfunctions/posts/config.json` 已声明
 `security.msgSecCheck` + `security.imgSecCheck`，随函数一起部署。部署后权限可能有缓存延迟，
 见步骤 E 验证。
+
+**`dataRetention` 的定时触发器（关键）**：`cloudfunctions/dataRetention/config.json` 已声明每日
+`03:17` 运行的 timer 触发器（7 段 cron `0 17 3 * * * *`）。它按隐私政策承诺的期限自动删除到期数据
+（任务及其评论/信任动作过期或关闭满 180 天、反馈 180 天、分享归因日志 90 天）。
+- 上传函数时触发器随 `config.json` 一并创建；到 **云开发控制台 → 云函数 → dataRetention → 触发器**
+  确认 `dailyRetentionSweep` 已存在。若没有，手动新建一个 timer 触发器，cron 填 `0 17 3 * * * *`。
+- **这一步不能省**：隐私政策已向用户承诺"每日自动删除到期数据"，触发器不生效即为不实陈述。
+- 首次可在控制台点"测试运行"手动触发一次，看返回的 `removed*` 计数与日志确认工作正常。
 
 ---
 
