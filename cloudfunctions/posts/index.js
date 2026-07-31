@@ -499,8 +499,11 @@ async function isAdminOpenid(openid) {
 
 async function findPostById(id) {
   const postId = cleanString(id, 80, 'id', true);
+  // Archived (retired) records are never returned: reads treat them as missing
+  // and every mutation path that resolves a post through here refuses to touch
+  // them. _.neq(true) still matches legacy docs that predate the field.
   const result = await db.collection(POSTS_COLLECTION)
-    .where({ id: postId })
+    .where({ id: postId, retired: _.neq(true) })
     .limit(1)
     .get();
   return normalizePost(result.data && result.data[0]);
@@ -519,6 +522,7 @@ async function listPosts(event, openid, isAdmin) {
   const limit = Math.min(Math.max(Number(event.limit) || MAX_VISIBLE_POSTS, 1), MAX_VISIBLE_POSTS);
   const includeHidden = Boolean(event.includeHidden && isAdmin);
   const result = await db.collection(POSTS_COLLECTION)
+    .where({ retired: _.neq(true) })
     .orderBy('createdAt', 'desc')
     .limit(limit)
     .get();
@@ -703,7 +707,8 @@ async function listComments(event, openid, isAdmin) {
   const result = await db.collection(COMMENTS_COLLECTION)
     .where({
       postId: post.id,
-      status: 'visible'
+      status: 'visible',
+      retired: _.neq(true)
     })
     .orderBy('createdAt', 'desc')
     .limit(MAX_COMMENTS_PER_POST)
@@ -751,7 +756,7 @@ async function createComment(event, openid, isAdmin) {
 async function findCommentById(commentId) {
   const id = cleanString(commentId, 120, 'commentId', true);
   const result = await db.collection(COMMENTS_COLLECTION)
-    .where({ id })
+    .where({ id, retired: _.neq(true) })
     .limit(1)
     .get();
   return normalizeComment(result.data && result.data[0]);
@@ -858,7 +863,8 @@ async function listReportedComments(event, openid, isAdmin) {
   const limit = Math.min(requestedLimit, MAX_REPORTED_COMMENTS - offset);
   const result = await db.collection(COMMENTS_COLLECTION)
     .where({
-      reportCount: _.gt(0)
+      reportCount: _.gt(0),
+      retired: _.neq(true)
     })
     .orderBy('lastReportedAt', 'desc')
     .skip(offset)
@@ -908,6 +914,7 @@ async function listFeedback(event, openid, isAdmin) {
   }
   const limit = Math.min(Math.max(Number(event.limit) || MAX_FEEDBACKS, 1), MAX_FEEDBACKS);
   const result = await db.collection(FEEDBACK_COLLECTION)
+    .where({ retired: _.neq(true) })
     .orderBy('createdAt', 'desc')
     .limit(limit)
     .get();

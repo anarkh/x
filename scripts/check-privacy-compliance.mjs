@@ -108,7 +108,7 @@ assert.match(privacyWxml, /关闭只改变展示状态，不等于删除/);
 assert.match(privacyWxml, /运营主体：个人开发者/);
 assert.match(privacyWxml, /联系邮箱：710809606@qq\.com/);
 assert.match(privacyWxml, /具体地域必须在真实环境核验/);
-assert.match(privacyWxml, /每日运行的清理任务自动删除到期数据/);
+assert.match(privacyWxml, /每日运行的清理任务对到期数据做归档处理/);
 assert.match(privacyWxml, /去标识化标识/);
 assert.match(privacyWxml, /不生成或保存分享归因/);
 assert.match(privacyWxml, /提交个人信息权利申请/);

@@ -26,7 +26,7 @@ assert.ok(
   'dataRetention must declare at least one trigger.'
 );
 const timer = retentionConfig.triggers.find((trigger) => trigger.type === 'timer');
-assert.ok(timer, 'dataRetention must declare a timer trigger so deletion runs automatically.');
+assert.ok(timer, 'dataRetention must declare a timer trigger so archiving runs automatically.');
 assert.match(
   timer.config,
   /^(\S+\s+){6}\S+$/,
@@ -55,8 +55,25 @@ assert.match(
 );
 
 // ============================================================
+// Project rule: user data is NEVER physically/proactively deleted. The sweep
+// must archive with a `retired` marker via .update(), and must not call
+// .remove() on any user collection.
+// ============================================================
+assert.match(
+  retentionSource,
+  /\.update\(\{\s*data:\s*\{\s*retired:\s*true,\s*retiredAt:\s*now\s*\}\s*\}\)/,
+  'The sweep should archive records by setting retired:true + retiredAt via .update().'
+);
+assert.doesNotMatch(
+  retentionSource,
+  /\.remove\(/,
+  'The retention sweep must never physically delete user data (no .remove()).'
+);
+
+// ============================================================
 // Correctness: active unexpired tasks are retained; child records cascade with
-// their parent post rather than being deleted by their own age.
+// their parent post rather than being archived by their own age. Already-retired
+// records are skipped so the sweep is idempotent.
 // ============================================================
 assert.match(
   retentionSource,
@@ -66,22 +83,27 @@ assert.match(
 assert.match(
   retentionSource,
   /status: _\.in\(CLOSED_STATUSES\)/,
-  'Closed (hidden/resolved) posts should also be eligible for deletion after the window.'
+  'Closed (hidden/resolved) posts should also be eligible for archiving after the window.'
 );
 assert.match(
   retentionSource,
-  /removeWhere\(COMMENTS_COLLECTION, \{ postId: doc\.id \}\)[\s\S]*?removeWhere\(REACTIONS_COLLECTION, \{ postId: doc\.id \}\)/,
-  'Comments and reactions should cascade-delete with their parent post, not by their own age.'
+  /retired: _\.neq\(true\)/,
+  'The sweep should skip already-retired records so repeated runs are idempotent.'
 );
 assert.match(
   retentionSource,
-  /removeWhere\(FEEDBACK_COLLECTION, \{ createdAt: _\.lt\(contentCutoff\) \}\)/,
-  'Feedback and rights requests (which hold contact info) must have a bounded lifetime.'
+  /retireWhere\(COMMENTS_COLLECTION, \{ postId: doc\.id \}, now\)[\s\S]*?retireWhere\(REACTIONS_COLLECTION, \{ postId: doc\.id \}, now\)/,
+  'Comments and reactions should cascade-archive with their parent post, not by their own age.'
 );
 assert.match(
   retentionSource,
-  /removeWhere\(VIRAL_ATTRIBUTION_COLLECTION, \{[\s\S]*?recorded_at_ms: _\.lt\(logCutoff\)[\s\S]*?\}\)/,
-  'Share-attribution logs should be swept on the shorter log window.'
+  /retireWhere\(FEEDBACK_COLLECTION, \{ createdAt: _\.lt\(contentCutoff\) \}, now\)/,
+  'Feedback and rights requests (which hold contact info) must have a bounded visible lifetime.'
+);
+assert.match(
+  retentionSource,
+  /retireWhere\([\s\S]*?VIRAL_ATTRIBUTION_COLLECTION,[\s\S]*?recorded_at_ms: _\.lt\(logCutoff\)[\s\S]*?\)/,
+  'Share-attribution logs should be archived on the shorter log window.'
 );
 
 // A runaway query must be bounded.
@@ -99,23 +121,33 @@ assert.doesNotMatch(
 );
 
 // ============================================================
-// The privacy policy must actually commit to automatic deletion (not the old
-// "does not auto-delete" placeholder), and name the windows the code enforces.
+// The privacy policy must describe archival-on-expiry (records stop being
+// shown), NOT physical deletion, and name the windows the code enforces.
 // ============================================================
 assert.doesNotMatch(
   privacyWxml,
   /当前代码不会在任务关闭或过期时自动删除记录/,
-  'The privacy policy should no longer say records are never auto-deleted.'
+  'The privacy policy should no longer say records are never processed on expiry.'
+);
+assert.doesNotMatch(
+  privacyWxml,
+  /自动删除到期数据/,
+  'The privacy policy must not promise physical deletion; data is archived, not deleted.'
+);
+assert.match(
+  privacyWxml,
+  /归档/,
+  'The privacy policy should describe expired data as archived (retained but hidden).'
 );
 assert.match(
   privacyWxml,
   /180\s*天/,
-  'The privacy policy should state the 180-day content retention window enforced by dataRetention.'
+  'The privacy policy should state the 180-day content archival window enforced by dataRetention.'
 );
 assert.match(
   privacyWxml,
   /90\s*天/,
-  'The privacy policy should state the 90-day log retention window enforced by dataRetention.'
+  'The privacy policy should state the 90-day log archival window enforced by dataRetention.'
 );
 
 // ============================================================
