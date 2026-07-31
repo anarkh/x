@@ -332,6 +332,15 @@ Page({
       if (!this.mapPageActive || requestId !== this.postsRequestId) {
         return;
       }
+      // Launch-window density signal: the cloud feed is sliced to
+      // config.maxVisiblePosts, so hitting that count means older tasks in this
+      // area were dropped and the seed region may exceed the 100-marker cap.
+      // Recorded once per session into the (default-off) diagnostics panel so
+      // operators can catch overflow without a viewport query / redeploy.
+      if (posts.length >= config.maxVisiblePosts && !this.feedSaturatedLogged) {
+        this.feedSaturatedLogged = true;
+        addDiagnostic('map.feedSaturated', `云端返回达到 ${config.maxVisiblePosts} 上限，种子区域可能超限`);
+      }
       // A share deep link may target a cloud-only task the local paint could not
       // see; the cloud feed is the last chance, so report a genuine miss here.
       const launchFocus = this.consumeLaunchFocus(posts, { allowDeferToCloud: false });
