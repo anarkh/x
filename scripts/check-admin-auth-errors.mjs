@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
 import { formatAdminRoleError, refreshAdminRole } from '../utils/auth.js';
+// Track the live policy version so a version bump never silently breaks the
+// consent fixture below (a stale version would read as "not consented").
+import { AGREEMENT_VERSION, PRIVACY_POLICY_VERSION } from '../utils/privacy.js';
 
 const missingSdk = formatAdminRoleError({
   errMsg: "cloud.callFunction:fail Error: Cannot find module 'wx-server-sdk'"
@@ -31,12 +34,12 @@ function setWx(cloud) {
   storage = {
     privacy_user_agreement_consent: {
       granted: true,
-      version: '2026-07-28',
+      version: AGREEMENT_VERSION,
       at: Date.now()
     },
     privacy_policy_consent: {
       granted: true,
-      version: '2026-07-28',
+      version: PRIVACY_POLICY_VERSION,
       at: Date.now()
     }
   };

@@ -15,6 +15,9 @@ const MAX_IMAGE_SIZE_TEXT = '1MB';
 const MAX_IMAGE_SHORT_EDGE = 750;
 const MAX_IMAGE_LONG_EDGE = 1334;
 const IMAGE_COMPRESS_QUALITY = 70;
+const IMAGE_UPLOAD_TIMEOUT_MS = 30000;
+const IMAGE_UPLOAD_MAX_ATTEMPTS = 3;
+const IMAGE_UPLOAD_RETRY_BASE_MS = 800;
 const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png'];
 const CLOUD_FILE_ID_PREFIX = 'cloud://';
 const CUSTOM_EXPIRY_VALUE = 'custom';
@@ -190,15 +193,65 @@ function compressImage(path) {
   });
 }
 
-function uploadCloudFile(path, cloudPath) {
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function uploadCloudFileOnce(path, cloudPath) {
   return new Promise((resolve, reject) => {
-    wx.cloud.uploadFile({
+    let settled = false;
+    const uploadTask = wx.cloud.uploadFile({
       cloudPath,
       filePath: path,
-      success: (result) => resolve(result.fileID),
-      fail: reject
+      success: (result) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(result.fileID);
+      },
+      fail: (error) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      }
     });
+    // A weak network can leave wx.cloud.uploadFile pending forever, which would
+    // freeze the submit spinner. Abort the hung task and reject so the retry
+    // loop can try again instead of hanging the whole publish flow.
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (uploadTask && typeof uploadTask.abort === 'function') {
+        uploadTask.abort();
+      }
+      reject(new Error('IMAGE_UPLOAD_TIMEOUT'));
+    }, IMAGE_UPLOAD_TIMEOUT_MS);
   });
+}
+
+async function uploadCloudFile(path, cloudPath) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= IMAGE_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      return await uploadCloudFileOnce(path, cloudPath);
+    } catch (error) {
+      lastError = error;
+      // Retry transient failures (timeout / network blip) with a short backoff;
+      // the last attempt falls through and rethrows so the caller still surfaces
+      // the existing IMAGE_UPLOAD_FAILED feedback.
+      if (attempt < IMAGE_UPLOAD_MAX_ATTEMPTS) {
+        await delay(IMAGE_UPLOAD_RETRY_BASE_MS * attempt);
+      }
+    }
+  }
+  throw lastError || new Error('IMAGE_UPLOAD_FAILED');
 }
 
 function deleteCloudFiles(fileList) {

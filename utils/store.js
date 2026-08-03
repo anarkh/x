@@ -16,28 +16,21 @@ const MAX_COMMENT_LENGTH = 120;
 const COMMENT_REPORT_REASONS = ['spam', 'inappropriate', 'advertising', 'abuse', 'other'];
 const HOUR_MS = 60 * 60 * 1000;
 const CUSTOM_EXPIRY_MIN_OFFSET_MS = 30 * 60 * 1000;
+// Defense-in-depth keyword blacklist for the local (dev) fallback path. See the
+// mirrored list and rationale in cloudfunctions/posts/index.js: HIGH-PRECISION
+// only — contraband / illegal-service terms whose mere presence is almost
+// always a real violation. Behaviour words that legitimately appear in
+// warnings, help requests, or education (赌博/诈骗/暴力/传销/色情/洗钱 …) are
+// intentionally excluded so a naive substring match never blocks core content
+// like "遭遇家庭暴力求助" or "防诈骗预警". Keep in sync with the cloud function.
 const CONTENT_SECURITY_KEYWORDS = [
-  '赌博',
-  '博彩',
-  '色情',
-  '淫秽',
-  '诈骗',
-  '传销',
-  '非法集资',
-  '高利贷',
-  '暴力',
-  '恐怖',
-  '毒品',
   '枪支',
   '弹药',
   '爆炸物',
-  '假币',
-  '洗钱',
-  '走私',
-  '非法行医',
-  '非法招生',
+  '毒品',
   '代孕',
   '胎儿性别鉴定',
+  '儿童色情',
   'human trafficking',
   'child exploitation',
   'malware',
@@ -136,6 +129,13 @@ function shouldUseCloud() {
 
 function cloudConfigured() {
   return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
+}
+
+// Public gate for callers (e.g. the map) that want to run an optional cloud
+// takeover only when a cloud read would actually reach the backend: cloud is
+// configured, ready, and the user has accepted the current legal consents.
+export function canUseCloudPosts() {
+  return shouldUseCloud();
 }
 
 function isCloudFallbackError(error) {

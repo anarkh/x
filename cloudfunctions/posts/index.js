@@ -29,6 +29,34 @@ const MAX_FEEDBACK_CONTACT_LENGTH = 80;
 const CLOSED_STATUSES = ['hidden', 'resolved'];
 const CATEGORIES = ['check_in', 'lost_found', 'street_update', 'help_needed'];
 const CONTENT_SECURITY_ERROR_CODE = 87014;
+// Defense-in-depth keyword blacklist mirrored from utils/store.js. WeChat's
+// msgSecCheck v2 is a contextual ML classifier and routinely passes isolated
+// dictionary words (e.g. a bare "赌博"), so this pre-filter rejects obvious
+// banned terms before deferring the nuanced judgment to msgSecCheck.
+//
+// HIGH-PRECISION policy: this is a naive substring match, so it only lists
+// contraband / illegal-service terms whose mere presence is almost always a
+// real violation. Behaviour words that legitimately appear in warnings, help
+// requests, or education (赌博/诈骗/暴力/传销/色情/洗钱/假币/走私 …) are
+// deliberately NOT here — e.g. "遭遇家庭暴力求助", "防诈骗预警", "反洗钱宣传",
+// "警惕假币" are core content for a neighborhood app and would be wrongly
+// blocked by substring matching. Those are left to msgSecCheck's contextual
+// judgment, backed by report-based moderation and admin hide.
+// Keep this list in sync with CONTENT_SECURITY_KEYWORDS in utils/store.js.
+const CONTENT_SECURITY_KEYWORDS = [
+  '枪支',
+  '弹药',
+  '爆炸物',
+  '毒品',
+  '代孕',
+  '胎儿性别鉴定',
+  '儿童色情',
+  'human trafficking',
+  'child exploitation',
+  'malware',
+  'phishing',
+  'ransomware'
+];
 const CONTENT_SECURITY_SCENES = {
   'post title': 3,
   'post body': 3,
@@ -358,6 +386,14 @@ async function checkTextContent(text, scene, openid) {
   if (!text) {
     return;
   }
+  // Defense-in-depth: reject obvious banned keywords before deferring to the
+  // ML classifier, which routinely passes isolated dictionary terms.
+  const lower = String(text).toLowerCase();
+  for (const keyword of CONTENT_SECURITY_KEYWORDS) {
+    if (lower.includes(keyword.toLowerCase())) {
+      throw contentSecurityError(scene);
+    }
+  }
   if (!openid || !CONTENT_SECURITY_SCENES[scene] || !cloud.openapi || !cloud.openapi.security) {
     throw contentSecurityUnavailableError(scene);
   }
@@ -463,8 +499,11 @@ async function isAdminOpenid(openid) {
 
 async function findPostById(id) {
   const postId = cleanString(id, 80, 'id', true);
+  // Archived (retired) records are never returned: reads treat them as missing
+  // and every mutation path that resolves a post through here refuses to touch
+  // them. _.neq(true) still matches legacy docs that predate the field.
   const result = await db.collection(POSTS_COLLECTION)
-    .where({ id: postId })
+    .where({ id: postId, retired: _.neq(true) })
     .limit(1)
     .get();
   return normalizePost(result.data && result.data[0]);
@@ -483,6 +522,7 @@ async function listPosts(event, openid, isAdmin) {
   const limit = Math.min(Math.max(Number(event.limit) || MAX_VISIBLE_POSTS, 1), MAX_VISIBLE_POSTS);
   const includeHidden = Boolean(event.includeHidden && isAdmin);
   const result = await db.collection(POSTS_COLLECTION)
+    .where({ retired: _.neq(true) })
     .orderBy('createdAt', 'desc')
     .limit(limit)
     .get();
@@ -667,7 +707,8 @@ async function listComments(event, openid, isAdmin) {
   const result = await db.collection(COMMENTS_COLLECTION)
     .where({
       postId: post.id,
-      status: 'visible'
+      status: 'visible',
+      retired: _.neq(true)
     })
     .orderBy('createdAt', 'desc')
     .limit(MAX_COMMENTS_PER_POST)
@@ -715,7 +756,7 @@ async function createComment(event, openid, isAdmin) {
 async function findCommentById(commentId) {
   const id = cleanString(commentId, 120, 'commentId', true);
   const result = await db.collection(COMMENTS_COLLECTION)
-    .where({ id })
+    .where({ id, retired: _.neq(true) })
     .limit(1)
     .get();
   return normalizeComment(result.data && result.data[0]);
@@ -822,7 +863,8 @@ async function listReportedComments(event, openid, isAdmin) {
   const limit = Math.min(requestedLimit, MAX_REPORTED_COMMENTS - offset);
   const result = await db.collection(COMMENTS_COLLECTION)
     .where({
-      reportCount: _.gt(0)
+      reportCount: _.gt(0),
+      retired: _.neq(true)
     })
     .orderBy('lastReportedAt', 'desc')
     .skip(offset)
@@ -872,6 +914,7 @@ async function listFeedback(event, openid, isAdmin) {
   }
   const limit = Math.min(Math.max(Number(event.limit) || MAX_FEEDBACKS, 1), MAX_FEEDBACKS);
   const result = await db.collection(FEEDBACK_COLLECTION)
+    .where({ retired: _.neq(true) })
     .orderBy('createdAt', 'desc')
     .limit(limit)
     .get();

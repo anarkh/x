@@ -30,6 +30,7 @@ const checks = [
   'scripts/check-admin-auth-errors.mjs',
   'scripts/check-store-permission-guards.mjs',
   'scripts/check-privacy-compliance.mjs',
+  'scripts/check-data-retention.mjs',
   'scripts/check-content-safety.mjs',
   'scripts/check-me-state.mjs',
   'scripts/check-map-feed.mjs',

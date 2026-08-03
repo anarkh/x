@@ -2,8 +2,8 @@
 // withdrawing here stops this app from making the related calls, while users
 // can also revoke the operating-system permission in WeChat settings.
 
-export const AGREEMENT_VERSION = '2026-07-28';
-export const PRIVACY_POLICY_VERSION = '2026-07-28';
+export const AGREEMENT_VERSION = '2026-07-31';
+export const PRIVACY_POLICY_VERSION = '2026-07-31';
 export const LOCATION_PURPOSE_VERSION = '2026-07-28';
 
 const LOCATION_CONSENT_KEY = 'privacy_location_consent';

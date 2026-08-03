@@ -105,10 +105,12 @@ assert.match(privacyWxml, /同意用户协议和隐私政策/);
 assert.match(privacyWxml, /撤回应用内同意/);
 assert.match(privacyWxml, /精确经纬度会随任务向其他用户公开/);
 assert.match(privacyWxml, /关闭只改变展示状态，不等于删除/);
-assert.match(privacyWxml, /运营主体：【上线前由运营方填写】/);
-assert.match(privacyWxml, /直接联系方式：【上线前由运营方填写】/);
-assert.match(privacyWxml, /具体地域必须在真实环境核验/);
-assert.match(privacyWxml, /保存期限及到期删除机制/);
+assert.match(privacyWxml, /运营主体：个人开发者/);
+assert.match(privacyWxml, /联系邮箱：710809606@qq\.com/);
+assert.match(privacyWxml, /ap-shanghai（中国大陆上海）地域/);
+assert.match(privacyWxml, /数据库、云存储和云函数均位于该地域/);
+assert.doesNotMatch(privacyWxml, /具体地域必须在真实环境核验/);
+assert.match(privacyWxml, /每日运行的清理任务对到期数据做归档处理/);
 assert.match(privacyWxml, /去标识化标识/);
 assert.match(privacyWxml, /不生成或保存分享归因/);
 assert.match(privacyWxml, /提交个人信息权利申请/);
@@ -139,4 +141,4 @@ assert.doesNotMatch(
   /ownerHash|hashId\(openid\)/
 );
 
-console.log('Privacy engineering checks passed; operator, retention, region, and platform review remain explicit pre-launch blockers.');
+console.log('Privacy engineering checks passed; ap-shanghai is documented and legal/platform review remains a pre-launch blocker.');

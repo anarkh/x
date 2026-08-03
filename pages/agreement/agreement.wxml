@@ -1,11 +1,11 @@
 <view class="legal-page">
   <view class="legal-content">
     <view class="legal-title">街区任务用户协议</view>
-    <view class="legal-updated">版本：{{version}} · 更新日期：2026-07-28</view>
+    <view class="legal-updated">版本：{{version}} · 更新日期：2026-07-31</view>
 
     <view class="legal-section">
       <view class="legal-h">一、服务说明</view>
-      <view class="legal-p">欢迎使用「街区任务」（以下简称"本服务"）。本服务由运营方提供，用于帮助用户在附近发布、确认、更新和关闭短时信息（如失物招领、地点动态、求助问答、打卡等）。</view>
+      <view class="legal-p">欢迎使用「街区任务」（以下简称"本服务"）。本服务由个人开发者运营，用于帮助用户在附近发布、确认、更新和关闭短时信息（如失物招领、地点动态、求助问答、打卡等）。</view>
     </view>
 
     <view class="legal-section">
