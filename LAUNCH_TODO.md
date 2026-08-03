@@ -46,18 +46,21 @@
 - [ ] 为每个集合配置安全规则（最小权限原则）：
   - `posts`、`post_reactions`、`post_comments`、`feedback_items`、`admins`：客户端不得直读直写，只能经云函数校验
   - `viral_attribution_events`：仅服务端可写
-- [ ] 创建并验证组合索引：
-  - `post_comments(postId, status, createdAt desc)`（普通评论列表）
-  - `post_comments(reportCount, lastReportedAt desc)`（管理员举报队列）
+- [ ] 创建并验证索引（详见 `CLOUDFUNCTION_DEPLOY.md` §6；实际查询为等值过滤+单字段排序，非三字段组合索引）：
+  - `post_comments(createdAt desc)`（普通评论列表；可选增强组合索引 `postId asc + createdAt desc`）
+  - `post_comments(lastReportedAt desc)`（管理员举报队列）
+  - `posts(createdAt desc)`（首页列表）、`posts(markerId desc)`（marker 递增）
 
-### 2.2 云函数部署
+### 2.2 云函数部署（共 3 个：posts / getMyRole / dataRetention）
+> 完整可勾选步骤见 `CLOUDFUNCTION_DEPLOY.md`。
 - [ ] 部署 `posts` 云函数（处理帖子 CRUD、评论、反馈、信任动作、传播归因、图片上传）
 - [ ] 确认 `posts/config.json` 的 `security.msgSecCheck`、`security.imgSecCheck` OpenAPI 权限已随部署生效（权限缓存可能延迟）
 - [ ] 部署 `getMyRole` 云函数（管理员角色查询）
-- [ ] 为两个云函数配置超时时间（建议 10-20 秒）
+- [ ] 部署 `dataRetention` 云函数（数据归档定时任务，隐私政策 180/90 天归档承诺的执行主体；漏部署=归档承诺落空）
+- [ ] 确认 `dataRetention` 定时触发器 `dailyRetentionSweep` 生效，cron `0 17 3 * * * *`（时区 UTC+8，即每天北京时间 03:17，无需修改）
+- [ ] 配置超时（本地 config.json 不支持 timeout，须在云开发控制台设）：`posts` 20s、`dataRetention` 60s、`getMyRole` 保持 3s
 - [ ] 确认云函数运行环境 Node.js 版本与本地一致
-- [ ] 安装云函数依赖：`cloudfunctions/posts` 下执行 `npm install`（wx-server-sdk）
-- [ ] 安装云函数依赖：`cloudfunctions/getMyRole` 下执行 `npm install`
+- [ ] 安装云函数依赖（三者均缺 node_modules）：`posts`、`getMyRole`、`dataRetention` 各自 `npm install`（wx-server-sdk@3.0.4）
 
 ### 2.3 云存储
 - [ ] 开通 CloudBase 云存储（图片发布需要 `cloud://` fileID）
