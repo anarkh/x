@@ -1,5 +1,6 @@
 import config from '../../utils/config.js';
 import { createFeedback } from '../../utils/feedback.js';
+import { idempotentSubmission } from '../../utils/idempotency.js';
 
 Page({
   data: {
@@ -60,7 +61,17 @@ Page({
 
     this.setData({ submitting: true });
     try {
-      const feedback = await createFeedback(form);
+      this.feedbackSubmission = idempotentSubmission(
+        this.feedbackSubmission,
+        {
+          type: form.type,
+          body: form.body.trim(),
+          contact: form.contact.trim()
+        },
+        'feedback'
+      );
+      const feedback = await createFeedback(form, this.feedbackSubmission);
+      this.feedbackSubmission = null;
       const finish = () => {
         const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
         if (pages.length > 1) {
@@ -86,7 +97,15 @@ Page({
     } catch (error) {
       console.error('[feedback] submit failed', error);
       this.setData({ submitting: false });
-      wx.showToast({ title: '未送达，请稍后重试', icon: 'none' });
+      if (error && error.code === 'IDEMPOTENCY_CONFLICT') {
+        this.feedbackSubmission = null;
+      }
+      const title = error && error.code === 'RATE_LIMITED'
+        ? '提交过于频繁，请稍后重试'
+        : (error && error.code === 'IDEMPOTENCY_CONFLICT'
+            ? '反馈内容已变化，请重新提交'
+            : '未送达，请稍后重试');
+      wx.showToast({ title, icon: 'none' });
     }
   }
 });

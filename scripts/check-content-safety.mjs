@@ -273,7 +273,7 @@ assert.match(
 for (const name of ['createPost', 'createPostComment']) {
   const source = functionSource(storeSource, name);
   assert.match(source, /if \(cloudConfigured\(\)\)/);
-  assert.match(source, /CONTENT_SECURITY_UNAVAILABLE/);
+  assert.doesNotMatch(source, /isCloudFallbackError|isCommentFallbackError/);
 }
 
 assert.match(
@@ -290,13 +290,13 @@ assert.match(
 
 assert.match(
   storeSource,
-  /export async function createPost\(input\) \{[\s\S]*?checkLocalTextContent\(input\.title, 'post title'\);[\s\S]*?checkLocalTextContent\(input\.body, 'post body'\);/,
+  /export async function createPost\(input, request\) \{[\s\S]*?checkLocalTextContent\(input\.title, 'post title'\);[\s\S]*?checkLocalTextContent\(input\.body, 'post body'\);/,
   'createPost local fallback should check title and body against the keyword blacklist.'
 );
 
 assert.match(
   storeSource,
-  /export async function createPostComment\(id, body\) \{[\s\S]*?checkLocalTextContent\(text, 'comment'\);/,
+  /export async function createPostComment\(id, body, request\) \{[\s\S]*?checkLocalTextContent\(text, 'comment'\);/,
   'createPostComment local fallback should check comment body against the keyword blacklist.'
 );
 

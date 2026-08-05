@@ -13,6 +13,19 @@
     bindtap="onMapTap"
   />
 
+  <view wx:if="{{isDevelopmentExample}}" class="development-example-banner">开发示例 · 非真实附近任务</view>
+
+  <view wx:if="{{feedStatus === 'loading'}}" class="feed-status-panel panel">
+    <view class="empty-title">正在读取真实附近任务</view>
+  </view>
+
+  <view wx:if="{{feedStatus === 'error' || feedStatus === 'consent_required'}}" class="feed-status-panel panel">
+    <view class="empty-title">{{feedStatus === 'consent_required' ? '需要隐私同意' : '附近任务加载失败'}}</view>
+    <view class="muted">{{feedMessage}}</view>
+    <button wx:if="{{feedStatus === 'consent_required'}}" class="ghost-button" bindtap="goPrivacy">阅读并同意</button>
+    <button wx:else class="ghost-button" bindtap="retryFeed">重试</button>
+  </view>
+
   <view wx:if="{{!showList}}" class="map-tool-row">
     <view class="map-tool-button clear-tool-button" aria-label="返回当前位置" bindtap="locateCurrent">
       <image class="map-tool-icon locate-icon" src="/assets/icons/map-locate.png" mode="aspectFit" />
@@ -80,7 +93,7 @@
     </scroll-view>
 
     <scroll-view class="post-list" scroll-y>
-      <view wx:if="{{!visiblePosts.length}}" class="empty-panel panel">
+      <view wx:if="{{feedStatus === 'ready' && !visiblePosts.length}}" class="empty-panel panel">
         <view class="empty-title">附近没有这类信息</view>
         <view class="muted">换个分类，或点“找一找”跳到附近内容。</view>
       </view>

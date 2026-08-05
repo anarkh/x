@@ -1,0 +1,23 @@
+{
+  "name": "street-tasks-get-my-role-v2",
+  "version": "2.0.0",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "lodash.set": "file:vendor/lodash.set",
+    "lodash.unset": "file:vendor/lodash.unset",
+    "wx-server-sdk": "4.0.2"
+  },
+  "overrides": {
+    "@cloudbase/node-sdk": {
+      "axios": "1.19.0"
+    },
+    "@cloudbase/database": {
+      "lodash.set": "$lodash.set",
+      "lodash.unset": "$lodash.unset"
+    }
+  }
+}

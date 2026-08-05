@@ -44,13 +44,17 @@ Page({
       content: '我已阅读并同意当前版本的《用户协议》和《隐私政策》。',
       confirmText: '同意',
       cancelText: '取消',
-      success: (result) => {
+      success: async (result) => {
         if (!result.confirm) {
           return;
         }
-        recordLegalConsents(true);
+        const outcome = await recordLegalConsents(true);
         this.setData({ consentState: privacyConsentState() });
-        wx.showToast({ title: '已同意', icon: 'success' });
+        if (!outcome.sync.synced && !outcome.sync.localOnly) {
+          wx.showToast({ title: '本机已记录，云同步失败，请重试', icon: 'none' });
+          return;
+        }
+        wx.showToast({ title: '已同意并同步', icon: 'success' });
       }
     });
   },
@@ -61,13 +65,17 @@ Page({
       content: '撤回后将停止新的云端读取、发布、评论和归因上报；本机已有数据及已公开内容不会自动删除。你可另行提交删除申请，并在微信设置中关闭系统定位权限。',
       confirmText: '确认撤回',
       confirmColor: '#B44A3C',
-      success: (result) => {
+      success: async (result) => {
         if (!result.confirm) {
           return;
         }
-        withdrawPrivacyConsents();
+        const outcome = await withdrawPrivacyConsents();
         this.setData({ consentState: privacyConsentState() });
-        wx.showToast({ title: '已撤回', icon: 'success' });
+        if (!outcome.sync.synced && !outcome.sync.localOnly) {
+          wx.showToast({ title: '本机已撤回，云同步待重试', icon: 'none' });
+          return;
+        }
+        wx.showToast({ title: '已撤回并同步', icon: 'success' });
       }
     });
   }

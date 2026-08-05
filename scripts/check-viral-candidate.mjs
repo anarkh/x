@@ -215,7 +215,7 @@ const publishSharePath = buildPublishSpreadSharePath('post_candidate', {
   from: 'publish',
   keep: '1'
 });
-assert.equal(publishSharePath, '/pages/detail/detail?id=post_candidate&keep=1');
+assert.equal(publishSharePath, '/pages/detail/detail?id=post_candidate&from=share&keep=1');
 assert.doesNotMatch(publishSharePath, /from=publish/);
 
 const closedPlan = buildPublishSpreadPlan({ ...activePost, status: 'resolved' }, 2);

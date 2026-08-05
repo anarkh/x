@@ -1,7 +1,7 @@
 <view class="legal-page">
   <view class="legal-content">
     <view class="legal-title">街区任务用户协议</view>
-    <view class="legal-updated">版本：{{version}} · 更新日期：2026-07-31</view>
+    <view class="legal-updated">版本：{{version}} · 更新日期：2026-08-04</view>
 
     <view class="legal-section">
       <view class="legal-h">一、服务说明</view>
@@ -24,7 +24,7 @@
 
     <view class="legal-section">
       <view class="legal-h">四、内容审核与处理</view>
-      <view class="legal-p">本地代码已接入微信内容安全接口，正式环境是否生效以真实 AppID、云函数部署和权限验证为准；服务也会对被举报内容进行审核。对违规内容，运营方有权隐藏、删除，并可对相关用户采取限制措施。</view>
+      <view class="legal-p">服务会在公开内容提交前进行自动安全检查，也会结合用户举报和人工审核处理风险内容。对违规内容，运营方有权拒绝发布、限制互动、隐藏或删除，并可对相关用户采取限制措施。</view>
     </view>
 
     <view class="legal-section">

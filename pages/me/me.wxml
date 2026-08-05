@@ -1,7 +1,7 @@
 <view class="page me-page stack">
   <view class="profile-panel">
     <block wx:if="{{!isGuest}}">
-      <button wx:if="{{profileNeedsSetup}}" class="avatar-button" open-type="chooseAvatar" bindtap="revealAdminLogin" bindchooseavatar="onChooseAvatar" bindlongpress="revealAdminLogin">
+      <button wx:if="{{profileNeedsSetup}}" class="avatar-button" open-type="chooseAvatar" disabled="{{profileSaving}}" bindtap="revealAdminLogin" bindchooseavatar="onChooseAvatar" bindlongpress="revealAdminLogin">
         <image wx:if="{{user.avatarUrl}}" class="avatar avatar-image" src="{{user.avatarUrl}}" mode="aspectFill" />
         <view wx:else class="avatar avatar-add">添加</view>
       </button>
@@ -18,9 +18,20 @@
       </block>
       <view wx:else class="profile-name">{{displayName}}</view>
       <view wx:if="{{profileNeedsSetup}}" class="profile-guide">点击头像和名称添加微信资料</view>
+      <view wx:if="{{profileSaving}}" class="profile-guide">正在安全保存资料…</view>
+      <view wx:if="{{profileError}}" class="profile-guide">{{profileError}}</view>
+      <button wx:if="{{profileRetryAvailable}}" class="ghost-button" disabled="{{profileSaving}}" bindtap="retryAvatarUpload">重试头像保存</button>
     </view>
     <button wx:if="{{isGuest}}" class="login-button profile-action" loading="{{loggingIn}}" disabled="{{loggingIn}}" bindtap="loginUser">{{loggingIn ? '登录中' : '微信登录'}}</button>
     <view wx:else class="profile-feedback-button profile-action" bindtap="goFeedback">反馈</view>
+  </view>
+
+  <view wx:if="{{dataError}}" class="panel next-panel">
+    <view class="next-copy">
+      <view class="section-title">个人数据加载失败</view>
+      <view class="muted">{{dataError}}</view>
+    </view>
+    <button class="next-action-button" bindtap="refresh">重试</button>
   </view>
 
   <block wx:if="{{showAdminLogin}}">
@@ -44,7 +55,7 @@
     <view class="admin-ready-arrow"></view>
   </view>
 
-  <view class="panel stat-panel">
+  <view wx:if="{{!dataError}}" class="panel stat-panel">
     <view wx:for="{{stats}}" wx:key="label" class="stat-item">
       <view class="metric">{{item.value}}</view>
       <view class="muted">{{item.label}}</view>
@@ -58,7 +69,7 @@
     <button class="next-action-button" bindtap="handleNextAction">{{nextAction.buttonText}}</button>
   </view>
 
-  <view wx:if="{{recentActivities.length}}" class="panel recent-panel">
+  <view wx:if="{{!dataError && recentActivities.length}}" class="panel recent-panel">
     <view class="section-head">
       <view>
         <view class="section-title">最近动态</view>
@@ -74,7 +85,7 @@
     </view>
   </view>
 
-  <view class="panel profile-link-card" bindtap="goMyPosts">
+  <view wx:if="{{!dataError}}" class="panel profile-link-card" bindtap="goMyPosts">
     <view>
       <view class="profile-link-title">我的发布</view>
       <view class="muted">{{myPostsText}}</view>
@@ -82,7 +93,7 @@
     <view class="profile-link-arrow"></view>
   </view>
 
-  <view class="panel profile-link-card" bindtap="goActivities">
+  <view wx:if="{{!dataError}}" class="panel profile-link-card" bindtap="goActivities">
     <view>
       <view class="profile-link-title">参与记录</view>
       <view class="muted">{{activitiesText}}</view>

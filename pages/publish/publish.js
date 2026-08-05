@@ -1,6 +1,10 @@
 import config from '../../utils/config.js';
 import { getCurrentUser } from '../../utils/auth.js';
-import { createPost, preparePostImageUpload } from '../../utils/store.js';
+import {
+  createPost,
+  preparePostImageUpload,
+  uploadPreparedLocalFile
+} from '../../utils/store.js';
 import { syncTabBar } from '../../utils/tab-bar.js';
 import {
   ensureLocationConsent,
@@ -8,6 +12,7 @@ import {
   hasLegalConsents
 } from '../../utils/privacy.js';
 import { buildPublishState } from './publish-state.js';
+import { idempotentSubmission } from '../../utils/idempotency.js';
 
 const MAX_IMAGE_COUNT = 4;
 const MAX_IMAGE_SIZE_BYTES = 1024 * 1024;
@@ -184,12 +189,20 @@ function compressImage(path) {
       resolve(path);
       return;
     }
-    wx.compressImage({
+    const options = {
       src: path,
       quality: IMAGE_COMPRESS_QUALITY,
       success: (result) => resolve(result.tempFilePath || path),
       fail: () => resolve(path)
-    });
+    };
+    const supportsDimensionCompression = wx.canIUse
+      && wx.canIUse('compressImage.object.compressedWidth')
+      && wx.canIUse('compressImage.object.compressedHeight');
+    if (supportsDimensionCompression) {
+      options.compressedWidth = MAX_IMAGE_SHORT_EDGE;
+      options.compressedHeight = MAX_IMAGE_LONG_EDGE;
+    }
+    wx.compressImage(options);
   });
 }
 
@@ -197,82 +210,56 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function uploadCloudFileOnce(path, cloudPath) {
+function uploadPreparedFileOnce(path, uploadId) {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const uploadTask = wx.cloud.uploadFile({
-      cloudPath,
-      filePath: path,
-      success: (result) => {
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      const error = publishError('IMAGE_UPLOAD_TIMEOUT', '图片上传超时，请使用原图片重试');
+      error.commitStatus = 'unknown';
+      reject(error);
+    }, IMAGE_UPLOAD_TIMEOUT_MS);
+    uploadPreparedLocalFile(uploadId, path)
+      .then((fileId) => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timer);
-        resolve(result.fileID);
-      },
-      fail: (error) => {
+        resolve(fileId);
+      })
+      .catch((error) => {
         if (settled) {
           return;
         }
         settled = true;
         clearTimeout(timer);
         reject(error);
-      }
-    });
-    // A weak network can leave wx.cloud.uploadFile pending forever, which would
-    // freeze the submit spinner. Abort the hung task and reject so the retry
-    // loop can try again instead of hanging the whole publish flow.
-    const timer = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (uploadTask && typeof uploadTask.abort === 'function') {
-        uploadTask.abort();
-      }
-      reject(new Error('IMAGE_UPLOAD_TIMEOUT'));
-    }, IMAGE_UPLOAD_TIMEOUT_MS);
+      });
   });
 }
 
-async function uploadCloudFile(path, cloudPath) {
+async function uploadPreparedFile(path, uploadId) {
   let lastError = null;
   for (let attempt = 1; attempt <= IMAGE_UPLOAD_MAX_ATTEMPTS; attempt += 1) {
     try {
-      return await uploadCloudFileOnce(path, cloudPath);
+      return await uploadPreparedFileOnce(path, uploadId);
     } catch (error) {
       lastError = error;
-      // Retry transient failures (timeout / network blip) with a short backoff;
-      // the last attempt falls through and rethrows so the caller still surfaces
-      // the existing IMAGE_UPLOAD_FAILED feedback.
-      if (attempt < IMAGE_UPLOAD_MAX_ATTEMPTS) {
+      // Definite server rejections (type, dimensions, content safety, etc.)
+      // must not be retried. Unknown transport outcomes reuse the same prepared
+      // upload session, allowing the backend to return the first committed file.
+      if (error && error.commitStatus === 'unknown' && attempt < IMAGE_UPLOAD_MAX_ATTEMPTS) {
         await delay(IMAGE_UPLOAD_RETRY_BASE_MS * attempt);
+        continue;
       }
+      throw error;
     }
   }
   throw lastError || new Error('IMAGE_UPLOAD_FAILED');
-}
-
-function deleteCloudFiles(fileList) {
-  return new Promise((resolve) => {
-    if (!fileList.length || !wx.cloud || !wx.cloud.deleteFile) {
-      resolve();
-      return;
-    }
-    wx.cloud.deleteFile({
-      fileList,
-      complete: () => resolve()
-    });
-  });
-}
-
-async function cleanupCloudFiles(fileList) {
-  try {
-    await deleteCloudFiles(fileList.filter(isCloudFileId));
-  } catch (error) {
-    console.warn('[publish] failed to clean uploaded images', error);
-  }
 }
 
 function getCurrentLocation() {
@@ -378,6 +365,7 @@ Page({
   },
 
   resetForm() {
+    this.publishSubmission = null;
     const form = defaultForm();
     this.setPublishData({
       activeGuide: config.publishGuides[config.categories[0].value],
@@ -435,7 +423,9 @@ Page({
         width: file.width,
         height: file.height,
         storedPath: '',
-        status: 'local'
+        status: 'local',
+        uploadId: '',
+        uploadRequestId: ''
       }));
       const imageItems = [...this.data.imageItems, ...nextItems].slice(0, MAX_IMAGE_COUNT);
       this.setPublishData({
@@ -485,33 +475,55 @@ Page({
     });
   },
 
-  resetUploadedImages(fileList) {
-    if (!fileList.length) {
+  resetUploadedImages(requestId) {
+    if (!requestId) {
       return;
     }
     const imageItems = this.data.imageItems.map((item) => (
-      fileList.indexOf(item.storedPath) >= 0
-        ? { ...item, storedPath: '', status: 'local' }
+      item.uploadRequestId === requestId
+        ? {
+            ...item,
+            storedPath: '',
+            status: 'local',
+            uploadId: '',
+            uploadRequestId: ''
+          }
         : item
     ));
     this.setPublishData({ imageItems });
   },
 
-  async persistImages() {
+  async persistImages(requestId) {
     if (!this.data.imageItems.length) {
-      return [];
+      return { imageUrls: [], imageUploads: [] };
     }
     if (!shouldUseCloudStorage()) {
       throw publishError('CLOUD_STORAGE_REQUIRED', '图片需要云端存储');
     }
 
-    const imageItems = [];
-    const uploadedFileIds = [];
+    // Editing the payload creates a new request id. Any object prepared for the
+    // previous payload becomes a retention-managed orphan; never ask the
+    // READONLY client storage surface to delete it.
+    let imageItems = this.data.imageItems.map((item) => (
+      item.uploadRequestId && item.uploadRequestId !== requestId
+        ? {
+            ...item,
+            storedPath: '',
+            status: 'local',
+            uploadId: '',
+            uploadRequestId: ''
+          }
+        : { ...item }
+    ));
+    this.setPublishData({ imageItems });
     try {
-      for (let index = 0; index < this.data.imageItems.length; index += 1) {
-        const item = this.data.imageItems[index];
-        if (isCloudFileId(item.storedPath)) {
-          imageItems.push(item);
+      for (let index = 0; index < imageItems.length; index += 1) {
+        let item = imageItems[index];
+        if (
+          isCloudFileId(item.storedPath)
+          && item.uploadId
+          && item.uploadRequestId === requestId
+        ) {
           continue;
         }
         if (item.size && item.size > MAX_IMAGE_SIZE_BYTES) {
@@ -524,35 +536,76 @@ Page({
         if (!isAllowedImageExtension(ext)) {
           throw publishError('IMAGE_TYPE_UNSUPPORTED', '仅支持 jpg、jpeg、png 图片');
         }
-        const cloudPath = await preparePostImageUpload(ext, index);
-        if (!cloudPath) {
+        const prepared = item.uploadId && item.uploadRequestId === requestId
+          ? { uploadId: item.uploadId }
+          : await preparePostImageUpload(ext, index, requestId);
+        if (!prepared || !prepared.uploadId) {
           throw publishError('CLOUD_STORAGE_REQUIRED', '图片需要云端存储');
         }
+        item = {
+          ...item,
+          storedPath: '',
+          uploadId: prepared.uploadId,
+          uploadRequestId: requestId,
+          status: 'prepared'
+        };
+        imageItems[index] = item;
+        this.setPublishData({ imageItems: imageItems.map((current) => ({ ...current })) });
         let storedPath = '';
         try {
-          storedPath = await uploadCloudFile(item.path, cloudPath);
-        } catch {
+          storedPath = await uploadPreparedFile(item.path, prepared.uploadId);
+        } catch (error) {
+          if (error && error.commitStatus === 'unknown') {
+            throw error;
+          }
+          if (error && error.code) {
+            throw error;
+          }
           throw publishError('IMAGE_UPLOAD_FAILED', '图片上传失败，请稍后再试');
         }
         if (!isCloudFileId(storedPath)) {
-          throw publishError('IMAGE_UPLOAD_FAILED', '图片上传失败');
+          const error = publishError('IMAGE_UPLOAD_FAILED', '图片上传结果无法确认，请重试');
+          error.commitStatus = 'unknown';
+          throw error;
         }
-        uploadedFileIds.push(storedPath);
-        imageItems.push({
+        item = {
           ...item,
           storedPath,
+          uploadId: prepared.uploadId,
+          uploadRequestId: requestId,
           status: 'cloud'
-        });
+        };
+        imageItems[index] = item;
+        this.setPublishData({ imageItems: imageItems.map((current) => ({ ...current })) });
       }
     } catch (error) {
-      await cleanupCloudFiles(uploadedFileIds);
+      if (!error || error.commitStatus !== 'unknown') {
+        imageItems = imageItems.map((item) => (
+          item.uploadRequestId === requestId
+            ? {
+                ...item,
+                storedPath: '',
+                status: 'local',
+                uploadId: '',
+                uploadRequestId: ''
+              }
+            : item
+        ));
+        this.setPublishData({ imageItems });
+      }
       throw error;
     }
     this.setPublishData({
       imageItems,
       canAddImage: imageItems.length < MAX_IMAGE_COUNT
     });
-    return imageItems.map((item) => item.storedPath);
+    return {
+      imageUrls: imageItems.map((item) => item.storedPath),
+      imageUploads: imageItems.map((item) => ({
+        fileId: item.storedPath,
+        uploadId: item.uploadId
+      }))
+    };
   },
 
   onCategoryChange(event) {
@@ -713,26 +766,49 @@ Page({
     }
 
     this.setPublishData({ submitting: true });
+    const submissionPayload = {
+      ...form,
+      ...this.data.draftLocation,
+      images: this.data.imageItems.map((item) => ({
+        path: item.path,
+        ext: item.ext,
+        size: item.size,
+        width: item.width,
+        height: item.height
+      }))
+    };
+    this.publishSubmission = idempotentSubmission(
+      this.publishSubmission,
+      submissionPayload,
+      'post'
+    );
     let imageUrls = [];
     let postCreated = false;
+    let createAttempted = false;
     try {
-      imageUrls = await this.persistImages();
+      const uploads = await this.persistImages(this.publishSubmission.requestId);
+      imageUrls = uploads.imageUrls;
+      createAttempted = true;
       const post = await createPost({
         ...form,
-        imageUrls,
+        imageUploads: uploads.imageUploads,
         requireCloud: imageUrls.length > 0,
         ...this.data.draftLocation
-      });
+      }, this.publishSubmission);
       postCreated = true;
+      this.publishSubmission = null;
       wx.showToast({ title: '已发布', icon: 'success' });
       this.resetForm();
       setTimeout(() => {
         wx.navigateTo({ url: `/pages/detail/detail?id=${post.id}&from=publish` });
       }, 400);
     } catch (error) {
-      if (imageUrls.length && !postCreated) {
-        await cleanupCloudFiles(imageUrls);
-        this.resetUploadedImages(imageUrls);
+      const responseUnknown = Boolean(error && error.commitStatus === 'unknown');
+      if (imageUrls.length && !postCreated && !responseUnknown) {
+        // Cloud Storage is intentionally READONLY to the client. A definitely
+        // rejected create clears only the local reference; the short-lived
+        // upload session and any orphan object are cleaned by dataRetentionV2.
+        this.resetUploadedImages(this.publishSubmission && this.publishSubmission.requestId);
       }
       if (error && error.code === 'AUTH_REQUIRED') {
         this.setPublishData({ isGuest: true });
@@ -747,10 +823,23 @@ Page({
         wx.showToast({ title: '内容审核暂不可用，请稍后再试', icon: 'none' });
         return;
       }
+      if (error && error.code === 'RATE_LIMITED') {
+        wx.showToast({ title: '发布过于频繁，请稍后重试', icon: 'none' });
+        return;
+      }
+      if (error && error.code === 'IDEMPOTENCY_CONFLICT') {
+        this.publishSubmission = null;
+        wx.showToast({ title: '内容已变化，请重新提交', icon: 'none' });
+        return;
+      }
       console.warn('[publish] failed to submit post', error);
       const message = error && (error.errMsg || error.message || '');
       const imageErrorCodes = ['CLOUD_STORAGE_REQUIRED', 'IMAGE_TOO_LARGE', 'IMAGE_DIMENSIONS_UNSUPPORTED', 'IMAGE_TYPE_UNSUPPORTED', 'IMAGE_UPLOAD_FAILED', 'CLOUD_REQUIRED'];
-      const title = imageErrorCodes.indexOf(error && error.code) >= 0
+      const title = responseUnknown
+        ? (createAttempted
+            ? '发布结果不确定，请直接重试；已上传图片会保留'
+            : '上传结果不确定，请直接重试；请勿更换图片')
+        : imageErrorCodes.indexOf(error && error.code) >= 0
         ? (message || '图片上传失败，请稍后再试')
         : (message.indexOf('getLocation') >= 0 ? '无法获取当前位置' : '发布失败，请稍后再试');
       wx.showToast({ title, icon: 'none' });

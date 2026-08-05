@@ -1,6 +1,7 @@
 import config from './utils/config.js';
 import { ensureUser } from './utils/auth.js';
 import { addDiagnostic } from './utils/diagnostics.js';
+import { syncPendingConsentState } from './utils/privacy.js';
 
 function fallbackUser() {
   return {
@@ -18,6 +19,7 @@ App({
   globalData: {
     user: null,
     center: { ...config.defaultCenter },
+    locationKnown: false,
     cloudReady: false
   },
 
@@ -43,6 +45,12 @@ App({
       addDiagnostic('app.ensureUser', error);
       this.globalData.user = fallbackUser();
     }
+
+    syncPendingConsentState().then((result) => {
+      if (result && result.pending) {
+        addDiagnostic('app.consent.sync', result.code || 'pending');
+      }
+    }).catch((error) => addDiagnostic('app.consent.sync', error));
   },
 
   onError(error) {

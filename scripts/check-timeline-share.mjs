@@ -58,7 +58,7 @@ assertNoPath(activeShare, 'active share');
 assertTimelineQuery(activeShare, activePost.id);
 assert.match(activeShare.title, /附近(任务|线索)/);
 assert.match(activeShare.title, /东门蓝色门禁卡/);
-assert.equal(activeShare.imageUrl, 'cloud://timeline-image');
+assert.ok(!activeShare.imageUrl, 'timeline cards must not expose user-uploaded task images');
 assert.equal(shouldShowDetailTimelineShare(activePost), true, 'active low-risk post should show timeline menu');
 assertNoForbiddenText(activeShare, 'active share');
 
@@ -102,5 +102,6 @@ assert.doesNotMatch(
   'onLoad should not enable timeline before the latest post state is known'
 );
 assertNoForbiddenText(helperJs, 'timeline helper source');
+assert.doesNotMatch(helperJs, /firstImageUrl|payload\.imageUrl/, 'timeline helper must never select a user image');
 
 console.log('Timeline share checks passed.');

@@ -5,6 +5,8 @@ import { syncTabBar } from '../../utils/tab-bar.js';
 import { decoratePost } from '../../utils/post-presenter.js';
 import { ensureAgreementConsent } from '../../utils/privacy.js';
 import { buildMeState } from './me-state.js';
+import { updateNicknameProfile, uploadAvatarAndUpdateProfile } from '../../utils/avatar-storage.js';
+import { idempotentSubmission } from '../../utils/idempotency.js';
 
 const app = getApp();
 const BEIDOU_NAMES = ['天枢', '天璇', '天玑', '天权', '玉衡', '开阳', '摇光'];
@@ -34,6 +36,9 @@ Page({
     checkingAdmin: false,
     showAdminLogin: false,
     profileNeedsSetup: false,
+    profileSaving: false,
+    profileError: '',
+    profileRetryAvailable: false,
     profileNicknameValue: '',
     avatarText: '',
     displayName: randomGuestName(),
@@ -54,7 +59,8 @@ Page({
       action: 'login'
     },
     recentActivities: [],
-    adminCheckText: ''
+    adminCheckText: '',
+    dataError: ''
   },
 
   onShow() {
@@ -65,7 +71,16 @@ Page({
   async refresh() {
     const user = getCurrentUser();
     app.globalData.user = user;
-    const posts = (await listPosts()).map(decoratePost);
+    let posts = [];
+    let dataError = '';
+    try {
+      posts = (await listPosts(app.globalData.center)).map(decoratePost);
+    } catch (error) {
+      console.warn('[me] failed to load cloud activity', error);
+      dataError = error && error.code === 'CONSENT_REQUIRED'
+        ? '同意当前协议后可读取个人数据'
+        : '个人数据暂时无法加载，请稍后重试';
+    }
     const reactions = listMyReactions();
     const isCurrentUserAdmin = isAdmin(user);
     const profileNeedsSetup = !user.isGuest && !user.profileCompleted;
@@ -80,6 +95,7 @@ Page({
       avatarText: avatarText(user),
       displayName: user.isGuest ? this.data.displayName : user.nickname,
       showAdminLogin: this.data.showAdminLogin && !isCurrentUserAdmin,
+      dataError,
       ...meState
     });
   },
@@ -143,24 +159,97 @@ Page({
     });
   },
 
-  onChooseAvatar(event) {
+  async onChooseAvatar(event) {
     const avatarUrl = event.detail && event.detail.avatarUrl;
-    if (!avatarUrl) {
+    if (!avatarUrl || this.data.profileSaving) {
       return;
     }
-    const user = updateUserProfile({ avatarUrl });
-    app.globalData.user = user;
-    this.refresh();
+    this.pendingAvatar = { filePath: avatarUrl };
+    this.avatarSubmission = idempotentSubmission(
+      this.avatarSubmission,
+      this.pendingAvatar,
+      'avatar'
+    );
+    await this.saveAvatarSelection();
   },
 
-  onNicknameBlur(event) {
-    const nickname = String(event.detail.value || '').trim();
-    if (!nickname) {
+  async saveAvatarSelection() {
+    if (!this.pendingAvatar || !this.avatarSubmission || this.data.profileSaving) {
       return;
     }
-    const user = updateUserProfile({ nickname });
-    app.globalData.user = user;
-    this.refresh();
+    const { filePath } = this.pendingAvatar;
+    this.setData({
+      profileSaving: true,
+      profileError: '',
+      profileRetryAvailable: false
+    });
+    try {
+      const profile = config.cloud.enabled
+        ? await uploadAvatarAndUpdateProfile(filePath, this.avatarSubmission)
+        : { avatarUrl: filePath };
+      const user = updateUserProfile({
+        avatarUrl: profile.avatarUrl,
+        nickname: profile.nickname
+      });
+      this.pendingAvatar = null;
+      this.avatarSubmission = null;
+      app.globalData.user = user;
+      this.setData({ profileRetryAvailable: false });
+      wx.showToast({ title: '头像已保存', icon: 'success' });
+      await this.refresh();
+    } catch (error) {
+      console.warn('[me] avatar update failed', error);
+      const retryable = Boolean(
+        error && (
+          error.commitStatus === 'unknown'
+          || error.code === 'CLOUD_UNAVAILABLE'
+          || error.code === 'CONSENT_SYNC_FAILED'
+        )
+      );
+      if (!retryable) {
+        this.pendingAvatar = null;
+        this.avatarSubmission = null;
+      }
+      this.setData({
+        profileError: retryable
+          ? '头像保存结果暂不确定，请使用原图片重试'
+          : (error.message || '头像保存失败'),
+        profileRetryAvailable: retryable
+      });
+      wx.showToast({ title: retryable ? '请重试原头像' : '头像保存失败，请重选', icon: 'none' });
+    } finally {
+      this.setData({ profileSaving: false });
+    }
+  },
+
+  retryAvatarUpload() {
+    this.saveAvatarSelection();
+  },
+
+  async onNicknameBlur(event) {
+    const nickname = String(event.detail.value || '').trim();
+    if (!nickname || this.data.profileSaving || nickname === getCurrentUser().nickname) {
+      return;
+    }
+    this.setData({ profileSaving: true, profileError: '' });
+    try {
+      const profile = config.cloud.enabled
+        ? await updateNicknameProfile(nickname)
+        : { nickname };
+      const user = updateUserProfile({
+        nickname: profile.nickname,
+        avatarUrl: profile.avatarUrl
+      });
+      app.globalData.user = user;
+      wx.showToast({ title: '名称已保存', icon: 'success' });
+      await this.refresh();
+    } catch (error) {
+      console.warn('[me] nickname update failed', error);
+      this.setData({ profileError: error.message || '名称保存失败' });
+      wx.showToast({ title: '名称保存失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ profileSaving: false });
+    }
   },
 
   async loginAdmin() {

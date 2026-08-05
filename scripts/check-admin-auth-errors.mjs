@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { formatAdminRoleError, refreshAdminRole } from '../utils/auth.js';
+import config from '../utils/config.js';
 // Track the live policy version so a version bump never silently breaks the
 // consent fixture below (a stale version would read as "not consented").
 import { AGREEMENT_VERSION, PRIVACY_POLICY_VERSION } from '../utils/privacy.js';
@@ -9,17 +10,17 @@ const missingSdk = formatAdminRoleError({
   errMsg: "cloud.callFunction:fail Error: Cannot find module 'wx-server-sdk'"
 });
 
-assert.equal(missingSdk.reason, 'getMyRole 云函数依赖未安装');
+assert.equal(missingSdk.reason, `${config.cloud.functions.roles} 云函数依赖未安装`);
 assert.equal(missingSdk.needsFunctionDeploy, true);
-assert.match(missingSdk.nextStep, /云端安装依赖/);
+assert.match(missingSdk.nextStep, new RegExp(config.cloud.functions.roles));
 assert.doesNotMatch(missingSdk.reason, /Require stack|callFunction:fail|Cannot find module/);
 
 const missingFunction = formatAdminRoleError({
   errMsg: 'cloud.callFunction:fail function not found'
 });
 
-assert.equal(missingFunction.reason, 'getMyRole 云函数未部署或环境不匹配');
-assert.match(missingFunction.nextStep, /重新上传部署 getMyRole/);
+assert.equal(missingFunction.reason, `${config.cloud.functions.roles} 云函数未部署或环境不匹配`);
+assert.match(missingFunction.nextStep, new RegExp(config.cloud.functions.roles));
 
 const unknown = formatAdminRoleError({
   errMsg: 'cloud.callFunction:fail timeout'
@@ -207,5 +208,6 @@ assert.equal(adminResult.user.role, 'admin');
 assert.equal(adminResult.user.isGuest, false);
 assert.equal(storedAdmin.role, 'admin');
 assert.equal(storedAdmin.isGuest, false);
+assert.equal(config.cloud.functions.roles, 'getMyRoleV2');
 
 console.log('Admin auth error checks passed.');

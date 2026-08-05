@@ -111,7 +111,7 @@ assert.match(
   /\.list-fab-line\s*\{[\s\S]*?height:\s*70rpx;[\s\S]*?line-height:\s*70rpx;[\s\S]*?text-align:\s*center;[\s\S]*?\}/,
   'The top-right list entry should keep the label and count centered on one aligned text line.'
 );
-assert.doesNotMatch(mapWxml, /附近优先|附近任务|点开看任务卡/);
+assert.doesNotMatch(mapWxml, /附近优先|点开看任务卡/);
 assert.match(
   mapWxml,
   /class="map-page \{\{showList \? 'list-open' : ''\}\}"/,
@@ -129,7 +129,7 @@ assert.match(
 );
 assert.match(
   mapJs,
-  /launchFocus[\s\S]*?this\.setData\(\{[\s\S]*?showList:\s*launchFocus\.showList[\s\S]*?\},\s*\(\)\s*=>\s*\{[\s\S]*?this\.applyPostFilters\(posts,\s*'all',\s*null\);[\s\S]*?this\.hideDiagnostics\(\);[\s\S]*?\}\)/,
+  /launchFocus[\s\S]*?this\.setData\(\{[\s\S]*?showList:\s*launchFocus\.showList[\s\S]*?\},\s*\(\)\s*=>\s*\{[\s\S]*?this\.applyPostFilters\(posts,\s*'all',\s*null\);[\s\S]*?feedStatus: 'ready'[\s\S]*?this\.hideDiagnostics\(\);[\s\S]*?\}\)/,
   'Focused map launches should hide startup diagnostics immediately after the list and selected task are ready.'
 );
 assert.match(
@@ -144,9 +144,13 @@ assert.doesNotMatch(
 );
 assert.match(
   mapJs,
-  /async buildPosts\(center\) \{[\s\S]*?return listPosts\(center,\s*\{ localOnly: true \}\);[\s\S]*?\}/,
+  /async buildPosts\(center\) \{[\s\S]*?return listPosts\(center,\s*\{ force: true \}\);[\s\S]*?\}/,
   'buildPosts should keep raw derived posts and leave map decoration to list/preview builders.'
 );
+assert.match(mapJs, /feedStatus: 'loading'/, 'map should expose a genuine cloud loading state');
+assert.match(mapJs, /feedStatus: consentRequired \? 'consent_required' : 'error'/, 'map should distinguish consent and network failures');
+assert.match(mapWxml, /bindtap="retryFeed"/, 'map cloud failures should expose a user-visible retry');
+assert.match(mapWxml, /isDevelopmentExample[\s\S]*开发示例 · 非真实附近任务/, 'explicit mock mode must be visibly labeled');
 assert.doesNotMatch(
   mapJs,
   /buildPosts\(center\)[\s\S]*?\.map\(\(post\) => decorateMapPost\(post\)\)/,

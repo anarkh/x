@@ -51,6 +51,8 @@ Page({
     busyCommentId: '',
     filterOptions: adminFilterOptions.map((item) => ({ ...item, count: 0 })),
     posts: [],
+    postsLoading: false,
+    postsError: '',
     visiblePosts: [],
     feedbacks: [],
     feedbackError: '',
@@ -86,7 +88,15 @@ Page({
   },
 
   async refresh() {
-    const posts = await listAllPosts();
+    this.setData({ postsLoading: true, postsError: '' });
+    let posts = [];
+    let postsError = '';
+    try {
+      posts = await listAllPosts(app.globalData.center);
+    } catch (error) {
+      console.error('[admin] post list failed', error);
+      postsError = '处置队列读取失败，请检查云函数和网络后重试';
+    }
     let feedbacks = [];
     let feedbackError = '';
     try {
@@ -105,6 +115,8 @@ Page({
       visiblePosts: reviewState.visiblePosts,
       feedbacks,
       feedbackError,
+      postsLoading: false,
+      postsError,
       stats: reviewState.stats,
       filterOptions: reviewState.filterOptions
     });

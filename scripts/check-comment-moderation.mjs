@@ -74,7 +74,7 @@ assert.match(listStore, /while \(comments\.length < MAX_REPORTED_COMMENTS\)/);
 assert.match(listStore, /nextOffset/);
 
 assert.match(detailSource, /reportedByMe: Boolean\(raw\.reportedByMe \|\| hasReportedComment\(raw\.id\)\)/);
-assert.match(detailWxml, /wx:if="\{\{!item\.reportedByMe\}\}" class="comment-report-row"/);
+assert.match(detailWxml, /wx:if="\{\{!readOnlyMode && !item\.reportedByMe\}\}" class="comment-report-row"/);
 assert.doesNotMatch(detailWxml, /!item\.reportedByMe && post\.canComment/);
 
 assert.match(adminSource, /reportedCommentsError: ''/);

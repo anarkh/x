@@ -20,7 +20,7 @@ const privacyPageSource = readProjectFile('pages/privacy/privacy.js');
 const privacyWxml = readProjectFile('pages/privacy/privacy.wxml');
 const feedbackPageSource = readProjectFile('pages/feedback/feedback.js');
 const appJson = readProjectFile('app.json');
-const cloudSource = readProjectFile('cloudfunctions/posts/index.js');
+const cloudSource = readProjectFile('cloudfunctions/postsV2/index.js');
 
 assert.match(privacySource, /AGREEMENT_VERSION = '\d{4}-\d{2}-\d{2}'/);
 assert.match(privacySource, /PRIVACY_POLICY_VERSION = '\d{4}-\d{2}-\d{2}'/);
@@ -51,7 +51,7 @@ privacy.recordPrivacyPolicyConsent(true);
 assert.equal(privacy.hasLegalConsents(), true);
 privacy.recordLocationConsent(true);
 assert.equal(privacy.hasLocationConsent(), true);
-privacy.withdrawPrivacyConsents();
+await privacy.withdrawPrivacyConsents();
 assert.deepEqual(privacy.privacyConsentState(), {
   agreement: false,
   privacyPolicy: false,
@@ -110,15 +110,25 @@ assert.match(privacyWxml, /联系邮箱：710809606@qq\.com/);
 assert.match(privacyWxml, /ap-shanghai（中国大陆上海）地域/);
 assert.match(privacyWxml, /数据库、云存储和云函数均位于该地域/);
 assert.doesNotMatch(privacyWxml, /具体地域必须在真实环境核验/);
-assert.match(privacyWxml, /每日运行的清理任务对到期数据做归档处理/);
+assert.match(privacyWxml, /每日运行的清理任务处理到期数据/);
+assert.match(privacyWxml, /实际关闭时间满 180 天后归档/);
+assert.match(privacyWxml, /任务图片同时从云存储删除/);
+assert.match(privacyWxml, /未完成发布的临时上传会在短期清理窗口后删除/);
 assert.match(privacyWxml, /去标识化标识/);
-assert.match(privacyWxml, /不生成或保存分享归因/);
+assert.match(privacyWxml, /不生成分享归因/);
+assert.match(privacyWxml, /仅请求该链接对应任务及公开评论/);
+assert.match(privacyWxml, /该只读请求不写入账户、归因或用户画像/);
 assert.match(privacyWxml, /提交个人信息权利申请/);
 assert.match(feedbackPageSource, /回执编号/);
 assert.match(
   cloudSource,
   /type === 'privacy' && !contact[\s\S]*?Privacy request contact is required/
 );
+assert.match(cloudSource, /AGREEMENT_VERSION = '2026-08-04'/);
+assert.match(cloudSource, /PRIVACY_VERSION = '2026-08-04'/);
+assert.match(cloudSource, /event\.publicShare === true && \['get', 'listComments'\]\.includes\(event\.action\)/);
+assert.match(cloudSource, /if \(isPublicShareRead\(event\)\)/);
+assert.match(cloudSource, /const account = await authorizeAccount\(OPENID\)/);
 
 assert.match(appJson, /"pages\/agreement\/agreement"/);
 assert.match(appJson, /"pages\/privacy\/privacy"/);
@@ -136,9 +146,11 @@ for (const [name, dto] of [['post', postDto], ['comment', commentDto]]) {
   assert.doesNotMatch(dto, /\b(?:publisherId|authorId|publisherLoggedInAt|authorLoggedInAt|_openid|_id)\s*:/);
   assert.match(dto, /isMine:/, `${name} DTO should expose only the ownership boolean`);
 }
-assert.doesNotMatch(
-  cloudSource.slice(cloudSource.indexOf('function prepareUpload'), cloudSource.indexOf('exports.main')),
-  /ownerHash|hashId\(openid\)/
+const prepareUploadSource = cloudSource.slice(
+  cloudSource.indexOf('async function prepareUpload'),
+  cloudSource.indexOf('async function listPosts')
 );
+assert.match(prepareUploadSource, /const cloudPath = `\$\{directory\}\/\$\{now\}_\$\{index\}_\$\{randomToken\(\)\}\.\$\{ext\}`/);
+assert.doesNotMatch(prepareUploadSource, /`[^`]*\$\{(?:openid|subjectHash|ownerHash)[^`]*`/);
 
 console.log('Privacy engineering checks passed; ap-shanghai is documented and legal/platform review remains a pre-launch blocker.');

@@ -30,13 +30,6 @@ function buildQuery(postId) {
     .join('&');
 }
 
-function firstImageUrl(post = {}) {
-  if (!Array.isArray(post.imageUrls)) {
-    return '';
-  }
-  return post.imageUrls.map(trimText).find(Boolean) || '';
-}
-
 function isStalePost(post = {}) {
   return post.status === 'stale' || Number(post.staleCount || 0) >= 3;
 }
@@ -91,13 +84,8 @@ export function buildDetailTimelineShare(post = null, options = {}) {
     };
   }
 
-  const payload = {
+  return {
     title: buildTimelineTitle(currentPost),
     query: buildQuery(currentPost.id)
   };
-  const imageUrl = shouldShowDetailTimelineShare(currentPost) ? firstImageUrl(currentPost) : '';
-  if (imageUrl) {
-    payload.imageUrl = imageUrl;
-  }
-  return payload;
 }

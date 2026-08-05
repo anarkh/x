@@ -1,0 +1,6 @@
+{
+  "name": "lodash.set",
+  "version": "4.3.3-security.0",
+  "private": true,
+  "main": "index.js"
+}

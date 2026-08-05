@@ -106,8 +106,9 @@ function post(overrides = {}) {
     scene: 'group a',
     keep: '1'
   });
-  assert.equal(path, '/pages/detail/detail?id=post%20a%2Fb&scene=group%20a&keep=1');
+  assert.equal(path, '/pages/detail/detail?id=post%20a%2Fb&from=share&scene=group%20a&keep=1');
   assert.doesNotMatch(path, /from=publish/);
+  assert.match(path, /from=share/, 'publish-success sharing must enter the receiver-safe read path');
 }
 
 console.log('Publish spread checks passed.');

@@ -5,6 +5,11 @@
 </view>
 
 <view wx:elif="{{post}}" class="page stack">
+  <view wx:if="{{readOnlyMode}}" class="panel share-receiver relay-panel neutral">
+    <view class="section-title">朋友圈只读浏览</view>
+    <view class="muted">当前只展示这条任务和公开评论，不会定位、记录归因或执行写操作。</view>
+    <button class="ghost-button" bindtap="openFullMiniProgram">打开完整小程序后互动</button>
+  </view>
   <view class="panel hero stack">
     <view class="hero-kicker">附近任务</view>
     <view class="row between">
@@ -217,6 +222,10 @@
     <view wx:if="{{!post.canComment}}" class="comment-locked">任务已关闭或过期，评论已暂停</view>
 
     <view wx:if="{{commentsLoading}}" class="comment-empty">正在读取评论</view>
+    <view wx:elif="{{commentsError}}" class="comment-empty">
+      <view>{{commentsError}}</view>
+      <button class="ghost-button" bindtap="retryComments">重试评论</button>
+    </view>
     <view wx:elif="{{!comments.length}}" class="comment-empty">还没有评论，附近的人可以补充线索</view>
     <view wx:else class="comment-list">
       <view wx:for="{{comments}}" wx:key="id" class="comment-item">
@@ -228,7 +237,7 @@
           <text class="muted">{{item.createdText}}</text>
         </view>
         <view class="comment-body">{{item.body}}</view>
-        <view wx:if="{{!item.reportedByMe}}" class="comment-report-row">
+        <view wx:if="{{!readOnlyMode && !item.reportedByMe}}" class="comment-report-row">
           <button class="comment-report-button" data-id="{{item.id}}" bindtap="openCommentReportDialog">举报</button>
         </view>
       </view>
@@ -289,6 +298,13 @@
       </view>
     </view>
   </view>
+</view>
+
+<view wx:elif="{{loadOutcome === 'load_failed'}}" class="page empty">
+  <view class="title">任务加载失败</view>
+  <view class="muted">{{loadErrorText}}</view>
+  <button class="primary-button" bindtap="retryLoadPost">重试</button>
+  <button wx:if="{{timelineSinglePage}}" class="ghost-button" bindtap="openFullMiniProgram">打开完整小程序</button>
 </view>
 
 <view wx:else class="page empty">

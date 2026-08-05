@@ -1,174 +1,123 @@
-# CloudBase 后端部署手册（P0 第 2 项）
+# CloudBase 生产部署状态
 
-面向操作的一步步手册。目标：在真实 CloudBase 环境把后端搭起来并跑通，使小程序从
-"本地 mock" 切换到"共享云端"。所有操作在**微信开发者工具（DevTools）** + **微信云开发控制台**
-完成——这些都需要你的登录态，无法由脚本代劳。
+本文记录 2026-08-04 对真实环境的部署与回读结果。它是运行事实，不代替微信 DevTools、
+真机、公众平台隐私指引或 APP 备案验收。
 
-- 云环境 ID（代码已写死，务必一致）：`cloud1-d4ga42hl16934fbdf`
-- 云环境地域（2026-07-31 通过 CLI 详情核验）：`ap-shanghai`（中国大陆上海）；环境、
-  数据库、云存储、云函数和静态存储地域一致
-- 正式 AppID：`wx288b09ef9e6a3caf`（已在 `project.private.config.json`）
-- `utils/config.js` 里 `cloud.enabled = true`：**集合和云函数一旦就绪，小程序会自动走云端**
-  （前提：用户已同意隐私政策）。所以在后端未就绪前，请勿用正式账号大范围测试。
+## 环境
 
-> 关键架构事实（决定权限怎么配）：
-> - 客户端**从不直接读写业务集合**，全部通过云函数 `callFunction`。→ 6 个集合客户端权限一律**关死**。
-> - 云函数以管理员权限运行，**绕过安全规则**。→ 关死客户端权限不影响云函数。
-> - 图片是**客户端直传云存储**（`wx.cloud.uploadFile`），云函数只发放随机路径、事后下载做安全检查。
->   → 存储需要"所有用户可读（看图）+ 登录用户可写（上传）"。
+| 项目 | 当前值 |
+| --- | --- |
+| 环境 | `cloud1-d4ga42hl16934fbdf` |
+| 地域 / 状态 | `ap-shanghai` / `NORMAL` |
+| 套餐到期 | 2026-09-29 |
+| 自动续费 | 未开启 |
+| CLS 日志服务 | 未购买，仍是上线运维阻塞 |
 
----
+真实 AppID 只存在于被忽略的 `project.private.config.json`；公共
+`project.config.json` 必须继续使用 `touristappid`。
 
-## 步骤 A · 创建 6 个数据库集合 + 安全规则
+## 已部署资源
 
-云开发控制台 → 数据库 → 集合管理 → "新建集合"，依次创建（**名称必须完全一致**）：
+### 数据库
 
-| # | 集合名 | 用途 |
-|---|--------|------|
-| 1 | `posts` | 任务 |
-| 2 | `post_reactions` | 信任动作去重（确认/过时/举报/评论举报） |
-| 3 | `post_comments` | 评论 + 举报/隐藏状态 |
-| 4 | `feedback_items` | 反馈 + 个人信息权利申请 |
-| 5 | `viral_attribution_events` | 分享归因事件 |
-| 6 | `admins` | 管理员身份 |
+已创建并回读 10 个集合：
 
-**安全规则（6 个集合全部相同）**：每个集合 → "权限设置" → 选"自定义安全规则"，粘贴：
+- `posts`
+- `post_reactions`
+- `post_comments`
+- `feedback_items`
+- `viral_attribution_events`
+- `admins`
+- `user_accounts`
+- `rate_limit_buckets`
+- `upload_sessions`
+- `system_counters`
+
+十个集合均为 `CUSTOM`，规则统一为：
 
 ```json
-{
-  "read": false,
-  "write": false
-}
+{"read":false,"create":false,"update":false,"delete":false}
 ```
 
-含义：**禁止一切客户端直连**。云函数绕过规则照常工作。这是最安全且与代码一致的配置。
-（控制台预设里等价选项名为"仅管理端可读写"，选它也行。）
+客户端不能直连业务数据；所有访问必须经过云函数。
 
----
+### V2 索引
 
-## 步骤 B · 创建索引
+已创建并回读以下新增索引：
 
-云开发控制台 → 数据库 → 选中集合 → "索引管理" → "新建索引"。
+- `posts`: `idx_posts_id_unique`、`idx_posts_marker_unique`、
+  `idx_posts_location_geo`、`idx_posts_v2_retention_expiry`、
+  `idx_posts_v2_retention_closed`、`idx_posts_v2_avatar_reference`
+- `admins`: `idx_admins_role_lookup`
+- `post_comments`: `idx_comments_v2_list`、`idx_comments_v2_reported`、
+  `idx_comments_v2_avatar_reference`
+- `post_reactions`: `idx_reactions_v2_retention`
+- `feedback_items`: `idx_feedback_v2_list_retention`
+- `viral_attribution_events`: `idx_viral_v2_retention`
+- `upload_sessions`: `idx_uploads_v2_expiry`、`idx_uploads_v2_terminal_cleanup`、
+  `idx_uploads_v2_bound_avatar`
+- `rate_limit_buckets`: `idx_rate_limits_v2_expiry`
+- `user_accounts`: `idx_accounts_v2_avatar_reference`
 
-### 必需（缺失即阻塞，会报"索引不存在"而非空数据）
+`posts.location` 为 `2dsphere` 索引；生产附近列表由 `geoNear` 限制半径，不再返回全局
+最新 100 条。
 
-**`post_comments` — 普通评论列表**（对应 `listComments`：按 postId+status 过滤，createdAt 倒序）
-- 索引名：`idx_comments_list`
-- 字段：`postId`（升序）, `status`（升序）, `createdAt`（降序）
-- 唯一：否
+### 云函数
 
-**`post_comments` — 管理员举报队列**（对应 `listReportedComments`：reportCount>0，lastReportedAt 倒序）
-- 索引名：`idx_comments_reported`
-- 字段：`reportCount`（升序）, `lastReportedAt`（降序）
-- 唯一：否
+| 函数 | 运行时 | 超时 | 客户端权限 |
+| --- | --- | --- | --- |
+| `postsV2` | `Nodejs20.19` | 60 秒 | 非匿名微信会话可调用，函数内继续做账户授权 |
+| `getMyRoleV2` | `Nodejs20.19` | 5 秒 | 非匿名微信会话可调用 |
+| `dataRetentionV2` | `Nodejs20.19` | 120 秒 | 禁止客户端调用 |
 
-### 推荐（提升性能，非阻塞）
+`dataRetentionV2` 已绑定 `dailyRetentionSweepV2`，cron 为
+`0 17 3 * * * *`，每天北京时间 03:17 执行。
+该任务自动归档达到 180/90 天期限的业务数据，并物理清理任务图片、无引用旧头像、孤儿上传、
+过期限流桶和达到期限的终态上传会话元数据；失败会保留重试状态并使本轮执行失败。
 
-- `posts`：`id`（升序）— 大量按 id 精确查询
-- `posts`：`createdAt`（降序）— 列表主查询
-- `posts`：`markerId`（降序）— 生成下一个 markerId
-- `admins`：`openid`（升序）— 角色校验查询
+旧 `posts`、`getMyRole`、`dataRetention` 暂保留用于回滚取证，但函数级安全规则明确将三者
+设为 `invoke:false`；`dataRetentionV2` 同样为 `invoke:false`。环境通配规则仅允许
+`auth.loginType != 'ANONYMOUS' && auth != null` 的客户端会话。
 
-> 部署后请以真实查询计划验证索引字段顺序是否命中；顺序不对等于没有索引。
+CloudBase 当前提供的最高 Node 运行时为 `Nodejs20.19`。它在 2026-08 已超过 Node.js
+上游维护期，所以这里是“平台仍支持”，不是“上游仍受支持”；平台开放更高运行时后需迁移。
 
----
+### 云存储
 
-## 步骤 C · 部署 3 个云函数
+存储权限已回读为 `READONLY`。客户端不能直接上传或删除；`postsV2` 接收受限 base64，
+校验真实 JPG/PNG 签名、尺寸、大小并调用内容安全服务后，以服务端权限写入随机路径：
 
-在 **DevTools** 里（不是控制台）：确保项目已用正式 AppID 打开，右下角云开发已关联到
-`cloud1-d4ga42hl16934fbdf`。
+- `uploads/posts/<随机文件名>`
+- `uploads/avatars/<随机文件名>`
 
-1. 左侧资源管理器展开 `cloudfunctions/`。
-2. 右键 `posts` 文件夹 → **"上传并部署：云端安装依赖（不上传 node_modules）"**。
-3. 右键 `getMyRole` 文件夹 → 同样操作。
-4. 右键 `dataRetention` 文件夹 → 同样操作。
+数据库只保存 `cloud://` fileID。现有 3 个稳定嵌套路径对象已按“复制、校验哈希、回写、
+回读、删除旧对象”的顺序迁移；原内容保留在随机路径，本地 `/tmp` 仍有当次迁移备份。
 
-三个函数依赖均为 `wx-server-sdk@3.0.4`，选"云端安装依赖"即可，无需本地 `npm install`。
+## 数据迁移结果
 
-**`posts` 的内容安全权限**：`cloudfunctions/posts/config.json` 已声明
-`security.msgSecCheck` + `security.imgSecCheck`，随函数一起部署。部署后权限可能有缓存延迟，
-见步骤 E 验证。
+- 10 条任务均补齐 `location`、`retired`、`retirementPending`、`closedAt`、
+  `statusChangedAt` 和迁移版本。
+- `system_counters/post_marker_id` 初始化为当前最大 marker ID，后续在创建事务中递增。
+- 8 条 active 任务使用 `closedAt=0`；2 条 hidden 任务以迁移时间作为保守关闭起点。
+- 10 条历史本地临时头像路径已清空；公共 DTO 还会防御性过滤非 `cloud://` 媒体地址。
 
-**`dataRetention` 的定时触发器（关键）**：`cloudfunctions/dataRetention/config.json` 已声明每日
-`03:17` 运行的 timer 触发器（7 段 cron `0 17 3 * * * *`）。它按隐私政策承诺的期限自动归档到期数据
-（任务及其评论/信任动作过期或关闭满 180 天、反馈 180 天、分享归因日志 90 天），只写入
-`retired` / `retiredAt` 并停止业务展示，不做物理删除。
-- 上传函数时触发器随 `config.json` 一并创建；到 **云开发控制台 → 云函数 → dataRetention → 触发器**
-  确认 `dailyRetentionSweep` 已存在。若没有，手动新建一个 timer 触发器，cron 填 `0 17 3 * * * *`。
-- **这一步不能省**：隐私政策已向用户承诺每日归档到期数据，触发器不生效即为不实陈述。
-- 首次可在控制台点"测试运行"手动触发一次，看返回的 `removed*` 计数与日志确认工作正常。
+## 已有线上冒烟证据
 
----
+- 三个 V2 函数均回读为 `Active` / `Available`。
+- 管理端无微信身份调用 `postsV2 list` 返回 `UNAUTHENTICATED`。
+- 部署公共读取限流前，管理端已验证目标分享任务和公开评论 DTO 可读；当前版本增加
+  临时微信身份限流后，必须在真实小程序场景再次验证。
+- `getMyRoleV2` 无可信身份时安全返回普通用户/身份校验失败，不授予管理员。
+- 最终版 `dataRetentionV2` 已手动执行：任务、上传、头像、反馈、归因、限流桶和终态会话
+  全部返回 0 个待处理项，函数成功结束，现有数据未被误删。
 
-## 步骤 D · 开通云存储
+## 仍阻塞正式上线
 
-1. 云开发控制台 → 存储 → 若未开通则开通。
-2. 存储 → "权限设置" → 选预设 **"所有用户可读，仅创建者可读写"**。
-   - 读=所有用户：其他人才能在地图上看到你发的任务图片。
-   - 写=仅创建者（需登录）：用户只能上传/覆盖自己的文件。
-   - 云函数下载做图安全检查、清理过期图，均绕过规则，不受影响。
-3. 上传路径由云函数发放，形如 `posts/{时间戳}_{序号}_{随机}.{ext}`，不含稳定用户标识——无需手建目录。
-4. 后续在控制台配置容量告警与过期任务图片清理策略（可上线后补，非阻塞）。
+- 使用真实 AppID 在 DevTools 验证同意同步、身份化好友分享、朋友圈 scene 1154、
+  `msgSecCheck`、`imgSecCheck`、地理查询和头像替换清理。
+- iOS、Android、双账号、并发举报、弱网/断网和真实分享验收。
+- 在公众平台完成并核验隐私保护指引、类目、权限声明和 APP 备案。
+- 配置可查询的函数错误日志、告警和每日保留任务失败告警；当前未购买 CLS。
+- 2026-09-29 前由负责人决定续费；本次整改没有购买套餐或开启自动续费。
 
----
-
-## 步骤 E · 验证内容安全（务必逐项，别只测一次成功）
-
-代码对内容安全是 **fail-closed**：审核不可用时发布/评论会**明确失败**，不会放行。逐项验证：
-
-1. 正常文本发布 → 成功。
-2. 含明显违规词的标题/正文 → 前端提示"内容包含不当信息"（错误码路径 87014 / suggest=risky）。
-3. 正常图片发布 → 成功；违规图片 → 被拦截。
-4. 图片 >1MB → 提示"图片需小于1MB"；非 jpg/jpeg/png → 提示类型不支持。
-5. （可选）临时移除 openapi 权限或改坏配置 → 应提示"内容审核暂不可用"，而**非**静默通过。
-
----
-
-## 步骤 F · 设置你自己为管理员
-
-管理端能力（隐藏任务/评论、审核队列、看反馈）要求 `admins` 集合里有你的记录。
-
-1. 用正式版小程序打开一次（会触发 `getMyRole`），使你出现在 云开发控制台 → 用户管理 → 用户列表。
-2. 从用户列表复制你的 **openid**。
-3. 云开发控制台 → 数据库 → `admins` → "添加记录"，字段：
-   ```json
-   {
-     "openid": "<粘贴你的 openid>",
-     "role": "admin",
-     "enabled": true
-   }
-   ```
-   （`role` 必须是 `admin`，`enabled` 必须是布尔 `true`，两者缺一不可。）
-4. 重新进入小程序 → 个人中心应出现管理入口。若没有，看 `getMyRole` 云函数日志，
-   它会明确打印失败原因（记录不匹配 / role 不对 / enabled 不对）。
-
----
-
-## 步骤 G · 上线前后端验收清单
-
-在真实云环境逐项确认（勾选后本项 P0 才算完成）：
-
-- [ ] 6 个集合创建完毕，安全规则均为 `{"read":false,"write":false}`
-- [ ] 2 个 `post_comments` 复合索引已建
-- [ ] `posts`、`getMyRole` 部署成功，日志无报错
-- [ ] 发布任务成功，地图/列表能看到（跨用户：换个微信也能看到）
-- [ ] 确认/过时/举报动作生效，且同一用户重复动作被去重
-- [ ] 评论发布/展示/举报生效，举报满 2 次自动隐藏
-- [ ] 管理员可隐藏任务/评论、可看举报队列与反馈
-- [ ] 图片上传成功，其他用户能看到图片
-- [ ] 内容安全 5 项（步骤 E）全部符合预期
-- [ ] 弱网/断网下发布评论有明确失败提示，不假成功
-- [ ] 分享归因事件能写入 `viral_attribution_events`
-
----
-
-## 附：代码里的错误码 → 现象对照（排障用）
-
-| 现象 | 含义 | 处理 |
-|------|------|------|
-| `MISSING_COLLECTION` | 6 个集合缺失 | 补建集合（步骤 A） |
-| 云函数报 `-502005` / `ResourceNotFound` | 集合不存在 | 同上 |
-| "内容审核暂不可用" | openapi 权限未生效/被拦 | 查 `posts/config.json` 已部署 + 权限缓存（步骤 E） |
-| "索引不存在" 类报错 | 复合索引缺失 | 补建索引（步骤 B） |
-| 管理入口不出现 | `admins` 记录不匹配 | 查 `getMyRole` 日志按提示修（步骤 F） |
-| 图片发出但别人看不到 | 存储读权限过严 | 存储规则改"所有用户可读"（步骤 D） |
+操作与验证命令见 `CLOUDFUNCTION_DEPLOY.md`，总门槛见 `LAUNCH_TODO.md`。
