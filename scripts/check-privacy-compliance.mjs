@@ -104,6 +104,12 @@ assert.match(privacyPageSource, /withdrawPrivacyConsents\(\)/);
 assert.match(privacyWxml, /同意用户协议和隐私政策/);
 assert.match(privacyWxml, /撤回应用内同意/);
 assert.match(privacyWxml, /精确经纬度会随任务向其他用户公开/);
+assert.match(privacyWxml, /当前位置或当前地图中心经纬度发送给腾讯云开发云函数/);
+assert.match(privacyWxml, /作为查询中心检索附近任务/);
+assert.match(privacyWxml, /浏览查询中心不会作为任务内容向其他用户公开/);
+assert.doesNotMatch(privacyWxml, /浏览时用于在本机计算距离/);
+assert.match(privacySource, /将其作为查询中心发送给腾讯云开发云函数/);
+assert.match(appJson, /用于将当前位置作为查询中心检索附近任务，并发布当前位置/);
 assert.match(privacyWxml, /关闭只改变展示状态，不等于删除/);
 assert.match(privacyWxml, /运营主体：个人开发者/);
 assert.match(privacyWxml, /联系邮箱：710809606@qq\.com/);
@@ -125,7 +131,7 @@ assert.match(
   /type === 'privacy' && !contact[\s\S]*?Privacy request contact is required/
 );
 assert.match(cloudSource, /AGREEMENT_VERSION = '2026-08-04'/);
-assert.match(cloudSource, /PRIVACY_VERSION = '2026-08-04'/);
+assert.match(cloudSource, /PRIVACY_VERSION = '2026-08-07'/);
 assert.match(cloudSource, /event\.publicShare === true && \['get', 'listComments'\]\.includes\(event\.action\)/);
 assert.match(cloudSource, /if \(isPublicShareRead\(event\)\)/);
 assert.match(cloudSource, /const account = await authorizeAccount\(OPENID\)/);

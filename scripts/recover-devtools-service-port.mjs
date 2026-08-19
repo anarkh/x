@@ -512,7 +512,7 @@ function buildNextSteps({ options, after, actions }) {
     steps.push('Install or reopen WeChat DevTools, or set WECHAT_DEVTOOLS_CLI to the DevTools CLI executable.');
   }
 
-  steps.push('Use --strict in automation when a blocked after status should fail the command.');
+  steps.push('Use --strict in automation when any non-ready after status should fail the command.');
   steps.push('Run actual DevTools/manual journey checks separately after access is ready.');
 
   return steps;
@@ -560,7 +560,7 @@ try {
   const report = buildReport({ options, before, actions, after });
 
   console.log(redact(report));
-  process.exit(options.strict && after.status === 'blocked' ? 1 : 0);
+  process.exit(options.strict && after.status !== 'ready' ? 1 : 0);
 } catch (error) {
   const fallbackOptions = {
     projectPath: rootDir

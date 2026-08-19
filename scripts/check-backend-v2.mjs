@@ -37,6 +37,34 @@ function thrownCode(run) {
   }
 }
 
+// CloudBase Nodejs20 currently reports a missing transaction document as
+// "document with _id ... does not exist" instead of using the historical
+// -502004 code. Both event functions must treat that exact document-get shape
+// as an absent document without swallowing missing-collection failures.
+for (const source of [postsSource, retentionSource]) {
+  const isMissingDocumentError = Function(
+    `return (${functionSource(source, 'isMissingDocumentError')});`
+  )();
+  assert.equal(
+    isMissingDocumentError({
+      errMsg: 'document.get:fail document with _id rate_example does not exist'
+    }),
+    true
+  );
+  assert.equal(
+    isMissingDocumentError({ errMsg: 'collection rate_limit_buckets does not exist' }),
+    false
+  );
+  assert.equal(
+    isMissingDocumentError({ errMsg: 'collection rate_limit_buckets not found' }),
+    false
+  );
+  assert.equal(
+    isMissingDocumentError({ errMsg: 'document rate_example not found' }),
+    true
+  );
+}
+
 // Pure validation: canonical request hashes and request IDs.
 assert.equal(
   backendLib.payloadHash({ b: 2, a: { d: 4, c: 3 } }),
@@ -125,7 +153,7 @@ for (const unsafeMediaUrl of [
 
 // Server contract and access boundary.
 assert.match(postsSource, /const AGREEMENT_VERSION = '2026-08-04';/);
-assert.match(postsSource, /const PRIVACY_VERSION = '2026-08-04';/);
+assert.match(postsSource, /const PRIVACY_VERSION = '2026-08-07';/);
 assert.match(
   functionSource(postsSource, 'isPublicShareRead'),
   /event\.publicShare === true && \['get', 'listComments'\]\.includes\(event\.action\)/

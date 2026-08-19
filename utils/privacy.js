@@ -5,8 +5,8 @@ import config from './config.js';
 // can also revoke the operating-system permission in WeChat settings.
 
 export const AGREEMENT_VERSION = '2026-08-04';
-export const PRIVACY_POLICY_VERSION = '2026-08-04';
-export const LOCATION_PURPOSE_VERSION = '2026-07-28';
+export const PRIVACY_POLICY_VERSION = '2026-08-07';
+export const LOCATION_PURPOSE_VERSION = '2026-08-07';
 
 const LOCATION_CONSENT_KEY = 'privacy_location_consent';
 const USER_AGREEMENT_CONSENT_KEY = 'privacy_user_agreement_consent';
@@ -16,7 +16,8 @@ const CONSENT_SYNC_KEY = 'privacy_cloud_consent_sync';
 let consentSyncPromise = null;
 
 const LOCATION_CONSENT_TEXT = [
-  '我们需要获取你的当前位置，用于计算附近任务；发布任务时，地点和精确经纬度会随任务向其他用户公开。',
+  '我们需要获取你的当前位置，并将其作为查询中心发送给腾讯云开发云函数，用于检索附近任务；返回结果后会在本机计算距离。',
+  '浏览查询中心不会作为任务内容向其他用户公开；发布任务时，地点和精确经纬度会随任务向其他用户公开。',
   '位置信息属于敏感个人信息，本次授权仅用于上述功能。',
   '拒绝后仍可使用默认中心浏览真实共享任务；发布任务需要当前位置。'
 ].join('\n');

@@ -40,7 +40,7 @@ const COLLECTIONS = Object.freeze({
 });
 
 const AGREEMENT_VERSION = '2026-08-04';
-const PRIVACY_VERSION = '2026-08-04';
+const PRIVACY_VERSION = '2026-08-07';
 const MARKER_COUNTER_ID = 'post_marker_id';
 const MAX_VISIBLE_POSTS = 100;
 const MAX_IMAGE_COUNT = 4;
@@ -155,7 +155,8 @@ function isMissingDocumentError(error) {
       error.errCode === -502004
       || message.includes('document not exist')
       || message.includes('document_not_exist')
-      || message.includes('not found')
+      || (message.includes('document') && message.includes('not found'))
+      || /document with _id\b.*does not exist/.test(message)
     )
   );
 }

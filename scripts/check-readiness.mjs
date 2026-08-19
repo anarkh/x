@@ -38,6 +38,7 @@ const checks = [
   'scripts/check-modal-button-length.mjs',
   'scripts/check-performance-guards.mjs',
   'scripts/check-package-boundary.mjs',
+  'scripts/check-devtools-smoke-access-behavior.mjs',
   'scripts/check-frontend-remediation.mjs',
   'scripts/check-backend-v2.mjs'
 ];

@@ -19,6 +19,21 @@ export function formatDistance(meters) {
   return `${(meters / 1000).toFixed(1)}km`;
 }
 
+export function formatOptionalDistance(value, fallback = '距离未知') {
+  if (
+    value === null
+    || value === undefined
+    || (typeof value === 'string' && value.trim() === '')
+  ) {
+    return fallback;
+  }
+  const meters = Number(value);
+  if (!Number.isFinite(meters) || meters < 0) {
+    return fallback;
+  }
+  return formatDistance(meters);
+}
+
 function markerSummary(post) {
   return post.title.length > 12 ? `${post.title.slice(0, 12)}...` : post.title;
 }

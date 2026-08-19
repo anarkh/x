@@ -51,6 +51,7 @@ import {
 } from '../../utils/entry-context.js';
 import { idempotentSubmission } from '../../utils/idempotency.js';
 import { hasLegalConsents } from '../../utils/privacy.js';
+import { formatOptionalDistance } from '../../utils/geo.js';
 
 const MAX_COMMENT_LENGTH = 120;
 const app = getApp();
@@ -81,7 +82,7 @@ function decorateDetailPost(raw, options = {}) {
     statusText: statusLabel(raw.status),
     createdText: formatCreatedAt(raw.createdAt),
     expiryText: raw.status === 'resolved' ? '已关闭' : formatTimeLeft(raw.expiresAt, raw.expiryType),
-    distanceText: Number.isFinite(Number(raw.distance)) ? `${raw.distance}m` : '距离未知',
+    distanceText: formatOptionalDistance(raw.distance),
     publisherName,
     publisherAvatarUrl: raw.publisherAvatarUrl || '',
     publisherInitial: publisherInitial(publisherName),

@@ -29,7 +29,7 @@ assert.equal(config.cloud.functions.roles, 'getMyRoleV2');
 assert.equal(config.cloud.functions.retention, 'dataRetentionV2');
 assert.equal(config.development.useMockData, false, 'production mock data must be opt-in');
 assert.equal(AGREEMENT_VERSION, '2026-08-04');
-assert.equal(PRIVACY_POLICY_VERSION, '2026-08-04');
+assert.equal(PRIVACY_POLICY_VERSION, '2026-08-07');
 
 assert.match(store, /if \(!localMockEnabled\(\)\) \{\s*return \[\];/s);
 assert.match(store, /throw cloudError\('LOCAL_DATA_DISABLED'/);
@@ -167,7 +167,7 @@ assert.match(detail, /publicShare: publicShareRead/);
 assert.match(detail, /publicShare: true, center/);
 assert.match(detail, /publicShare: typeof publicShareOverride === 'boolean'/);
 assert.match(detail, /app\.globalData\.locationKnown \? app\.globalData\.center : null/);
-assert.match(detail, /'距离未知'/);
+assert.match(detail, /distanceText: formatOptionalDistance\(raw\.distance\)/);
 assert.match(detail, /!this\.data\.readOnlyMode[\s\S]*?this\.data\.attributionSession[\s\S]*?hasLegalConsents\(\)/);
 assert.match(detail, /if \(!this\.canRecordAttribution\(\)\) \{\s*return \{ path, relaySession: null \};/);
 assert.match(detailWxml, /朋友圈只读浏览/);

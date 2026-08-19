@@ -28,7 +28,7 @@ npm run check
 - 发布、详情、信任动作、评论、管理、隐私、内容安全和传播规则。
 - 地图列表布局、生命周期和性能防回归。
 - CloudBase 数据边界、V2 后端、生产 mock 隔离、包边界和权限相关静态检查；当前 readiness
-  汇总 30 个脚本。
+  汇总 31 个脚本，其中包含 DevTools 服务端口归属分类器的纯行为测试。
 
 修改 JavaScript 后还应对相关文件运行 `node --check`；提交前运行：
 
@@ -37,12 +37,21 @@ git diff --check
 ```
 
 三个 V2 云函数还需分别运行 `npm audit --omit=dev --prefix <目录>`。发布评审必须并行执行
-仓库规定的三个 `super-relay-review`，任何失败/不完整结果都会阻塞完成。
+仓库规定的三个原生只读独立评审，任何失败、阻塞或不完整结果都会阻塞完成。
 
 CI 在 push 和 pull request 上执行相同的 `npm run check`。本地检查、CI、分支保护和真实
 小程序验收是四个独立层次，任何一个通过都不能替代其他层。
 
 ## WeChat DevTools 验收
+
+服务端口接入预检可运行：
+
+```bash
+npm run check:devtools-smoke -- --port <DevTools 实际服务端口>
+```
+
+该命令只在端口可连、CLI/项目存在且监听进程归属可确认时返回 `ready`；它会明确保留 UI 和
+真机为未验证。`ready` 不是用户旅程通过，实际页面仍需 DevTools 自动化或人工操作证据。
 
 至少覆盖：
 

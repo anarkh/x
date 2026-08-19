@@ -50,7 +50,8 @@ function isMissingDocumentError(error) {
       error.errCode === -502004
       || message.includes('document not exist')
       || message.includes('document_not_exist')
-      || message.includes('not found')
+      || (message.includes('document') && message.includes('not found'))
+      || /document with _id\b.*does not exist/.test(message)
     )
   );
 }
