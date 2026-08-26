@@ -103,7 +103,7 @@ async function sendCloudEvent(event) {
   }
   try {
     await wx.cloud.callFunction({
-      name: 'posts',
+      name: config.cloud.functions.posts,
       data: {
         action: 'recordViralAttribution',
         event

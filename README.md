@@ -16,20 +16,20 @@ The app has no fixed service area. Users can browse and publish tasks from any c
 - Publish flow with category-specific guidance, lost/found direction, place, coordinate, and expiry controls.
 - Publish-success sharing prompt and detail-page share metadata.
 - Task detail page with comments, confirm, stale, resolve, and report actions.
-- Local duplicate prevention for repeated trust actions on the same post.
-- Local login, with an admin-only management tab controlled by the local admin code in `utils/config.js`.
+- Client feedback plus server-side deterministic duplicate prevention for repeated trust actions.
+- Local profile UI with an admin-only management tab authorized by `getMyRoleV2` and the `admins` collection.
 - Management console for search, risk filtering, reported/stale/hidden review, user feedback, and hide/close actions.
-- CloudBase-backed posts, reactions, comments, feedback, and viral attribution events when `utils/config.js` cloud settings are enabled. Local mock storage is used only when CloudBase is disabled for development; enabled CloudBase publish/comment failures do not silently fall back to local success.
+- CloudBase V2 posts, reactions, comments, feedback, attribution, account consent, rate limits, upload sessions, counters, retention, and admin checks. Local mock storage is available only when CloudBase is disabled and explicit development mock mode is enabled; production failures do not silently fall back.
 
 ## Run Locally
 
 1. Open this folder in WeChat DevTools.
 2. Use `project.config.json`; the placeholder appid is `touristappid`.
-3. Run `npm run check:json` for a basic config sanity check.
+3. Run `npm run check` for JSON, knowledge, package-boundary, frontend and backend readiness checks.
 
-For local-only development, the app falls back to `wx` local storage. For shared user data, deploy the `posts` cloud function and create the `posts`, `post_reactions`, `post_comments`, `feedback_items`, `viral_attribution_events`, and `admins` collections in CloudBase.
+For shared user data, deploy `postsV2`, `getMyRoleV2`, and timer-only `dataRetentionV2`; create the 10 collections and indexes documented in `CLOUDBASE_DEPLOY.md`. Legacy functions must remain client-invocation disabled.
 
-Posts with images require CloudBase Storage. The current synchronous safety-check path accepts up to 4 JPG/JPEG/PNG images under 1MB each and no larger than 750×1334, rejects unknown types or dimensions, uploads them to CloudBase Storage, and saves only `cloud://` file IDs. If cloud upload, safety checking, or cloud post creation fails, image posts fail explicitly instead of falling back to local-only image paths.
+Posts with images require CloudBase Storage. Storage is READONLY to clients: the V2 function receives a restricted base64 payload, validates actual JPG/PNG signatures and dimensions, performs content safety, uploads to a random managed path, and saves only `cloud://` file IDs. Cloud upload, safety, or entity creation failures remain explicit.
 
 ## Product Scope
 

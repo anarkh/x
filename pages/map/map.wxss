@@ -8,6 +8,33 @@
   overflow: hidden;
 }
 
+.development-example-banner {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 20rpx);
+  left: 50%;
+  z-index: 8;
+  transform: translateX(-50%);
+  padding: 12rpx 20rpx;
+  border-radius: 999rpx;
+  color: #7a4b00;
+  background: #fff3cd;
+  box-shadow: 0 8rpx 24rpx rgba(41, 33, 22, 0.12);
+  font-size: 22rpx;
+  white-space: nowrap;
+}
+
+.feed-status-panel {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 32rpx);
+  left: 24rpx;
+  right: 24rpx;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  padding: 22rpx;
+}
+
 .task-map {
   position: absolute;
   top: 0;

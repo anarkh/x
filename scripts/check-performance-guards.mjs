@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // Track the live policy version so a version bump never silently breaks the
 // consent fixture below (a stale version would read as "not consented").
 import { AGREEMENT_VERSION, PRIVACY_POLICY_VERSION } from '../utils/privacy.js';
+import config from '../utils/config.js';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const storePath = join(rootDir, 'utils/store.js');
@@ -22,7 +23,7 @@ assert.match(
 );
 assert.match(
   storeSource,
-  /const source = postsCacheSource\(options\);[\s\S]*?postsLoadPromise = fetchPosts\(options\)[\s\S]*?return rememberPosts\(posts, \{[\s\S]*?includeHidden: Boolean\(options\.includeHidden\),[\s\S]*?source[\s\S]*?\}\);/,
+  /const source = postsCacheSource\(options\);[\s\S]*?postsLoadPromise = fetchPosts\(center, options\)[\s\S]*?return rememberPosts\(posts, \{[\s\S]*?includeHidden: Boolean\(options\.includeHidden\),[\s\S]*?source[\s\S]*?\}\);/,
   'Cloud/local fetch results should write cache with the derived source, not caller-provided options.'
 );
 assert.match(
@@ -158,6 +159,7 @@ globalThis.wx = {
 const storeModuleUrl = `${pathToFileURL(storePath).href}?performance=${Date.now()}`;
 const { listPosts } = await import(storeModuleUrl);
 
+config.cloud.enabled = false;
 const first = await listPosts(center, { localOnly: true });
 const second = await listPosts(center, { localOnly: true });
 
@@ -165,15 +167,17 @@ assert.deepEqual(idsWithoutShareDemo(first), ['perf_post_1']);
 assert.deepEqual(idsWithoutShareDemo(second), ['perf_post_1']);
 assert.equal(postsStorageReads, 1, 'localOnly listPosts should reuse cache for repeated reads.');
 
+config.cloud.enabled = true;
 const cloudPosts = await listPosts(center);
 
 assert.equal(cloudCalls, 1, 'localOnly cache should not satisfy a later cloud-backed listPosts call.');
 assert.equal(cloudPosts[0].id, 'cloud_perf_post');
 
-postsStorageReads = 0;
-const localDespiteConflictingSource = await listPosts(center, { localOnly: true, source: 'cloud' });
-assert.equal(postsStorageReads, 1, 'localOnly should ignore a conflicting caller-provided source option.');
-assert.equal(localDespiteConflictingSource[0].id, 'perf_post_1');
+await assert.rejects(
+  () => listPosts(center, { localOnly: true, source: 'cloud' }),
+  (error) => error && error.code === 'LOCAL_DATA_DISABLED',
+  'production cloud mode must reject localOnly reads instead of exposing cached examples'
+);
 
 postsStorageReads = 0;
 cloudCalls = 0;
@@ -220,7 +224,9 @@ globalThis.wx.cloud = {
 const secondStoreModuleUrl = `${pathToFileURL(storePath).href}?performance=${Date.now()}-cloud-write`;
 const { createPost, listPosts: listPostsAfterCloudWrite } = await import(secondStoreModuleUrl);
 
+config.cloud.enabled = false;
 await listPostsAfterCloudWrite(center, { localOnly: true });
+config.cloud.enabled = true;
 await createPost({
   title: '云端新帖',
   body: '云端写入不应污染 localOnly cache',
@@ -228,8 +234,9 @@ await createPost({
   latitude: center.latitude,
   longitude: center.longitude,
   expiryHours: 168,
-  imageUrls: []
-});
+  imageUploads: []
+}, { requestId: 'performance-create-request' });
+config.cloud.enabled = false;
 const localAfterCloudCreate = await listPostsAfterCloudWrite(center, { localOnly: true });
 
 assert.equal(cloudCalls, 1, 'cloud create should call the posts cloud function once.');
@@ -273,13 +280,16 @@ globalThis.wx.cloud = {
 const thirdStoreModuleUrl = `${pathToFileURL(storePath).href}?performance=${Date.now()}-source-conflict`;
 const { listPosts: listPostsWithConflictingSource } = await import(thirdStoreModuleUrl);
 
+config.cloud.enabled = false;
 await listPostsWithConflictingSource(center, { localOnly: true });
+config.cloud.enabled = true;
 const cloudDespiteConflictingSource = await listPostsWithConflictingSource(center, { source: 'local' });
 
 assert.equal(cloudCalls, 1, 'cloud-ready listPosts should ignore a caller-provided local source option.');
 assert.equal(cloudDespiteConflictingSource[0].id, 'cloud_after_conflict_post');
 
 postsStorageReads = 0;
+config.cloud.enabled = false;
 const localAfterConflictingCloudRead = await listPostsWithConflictingSource(center, { localOnly: true });
 assert.equal(
   postsStorageReads,
@@ -302,6 +312,7 @@ storage = {
   user: storage.user
 };
 globalThis.getApp = () => ({ globalData: { cloudReady: false } });
+config.cloud.enabled = false;
 
 const fourthStoreModuleUrl = `${pathToFileURL(storePath).href}?performance=${Date.now()}-hidden-filter`;
 const {

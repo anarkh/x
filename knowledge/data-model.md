@@ -11,17 +11,21 @@
 | `category` / `intent` | 分类；失物招领可带 `lost` / `found` |
 | `placeName` | 公开地点名称 |
 | `latitude` / `longitude` | 公开任务坐标 |
+| `location` | 与经纬度一致的 `Geo.Point`，供 2dsphere/`geoNear` 查询 |
 | `imageUrls` | 图片地址；共享图片应为 `cloud://` fileID |
 | `status` | `active`、`stale`、`resolved`、`expired`、`hidden` |
 | `confirmations` / `lastConfirmedAt` | 确认次数与最近确认时间 |
 | `staleCount` / `reportCount` | 过时反馈和任务举报次数 |
 | `createdAt` / `expiresAt` | 创建和过期毫秒时间戳 |
+| `closedAt` / `statusChangedAt` | 关闭/隐藏起点与最近状态变化时间 |
 | `expiryType` | 普通时长、自定义或 `long_term` |
 | `publisherId` | 内部发布者标识，不应直接出现在公共 DTO |
 | `publisher` / `publisherAvatarUrl` | 公开展示名称与头像 |
+| `retired` / `retirementPending` | 保留任务完成状态 / 可重试的级联处理中状态 |
+| `requestHash` / `requestIdHash` | 服务端幂等校验，不进入公共 DTO |
 
-`listPosts(center)` 派生距离和过期状态，过滤隐藏任务，按状态及发布时间排序，并受
-`config.maxVisiblePosts = 100` 限制。
+`listPosts(center)` 通过 `location` 的 `geoNear` 在配置半径内查询，过滤隐藏/归档/归档中
+任务，返回至多 `config.maxVisiblePosts = 100` 条并附距离。详情页使用当前已知中心计算距离。
 
 ## 任务状态迁移
 
@@ -66,6 +70,18 @@ active ──3 次 stale──▶ stale
 - `feedback_items`：建议、问题、内容体验、个人信息权利申请和其他反馈。
 - `viral_attribution_events`：分享落地、转化和接力的最小归因事件。
 - `admins`：由服务端读取的管理员身份记录。
+- `user_accounts`：以 OPENID 单向哈希为 `_id` 的同意、账户状态和公开资料；不保存 raw OpenID。
+- `rate_limit_buckets`：按身份哈希、动作和时间窗确定的服务端限流桶。
+- `upload_sessions`：随机托管路径、所有者哈希、用途、状态、内容哈希和绑定实体。
+- `system_counters`：`post_marker_id` 事务计数器。
+
+上传会话状态包括 `prepared`、`uploading`、`uploaded`、`bound`、`superseded`、`deleted`
+和 `expired`。头像替换时旧 `bound` 会话进入 `superseded`；只有账户、未归档任务和可见评论
+均不再引用旧 fileID 时，保留任务才可删除对象。
+
+任务关闭/隐藏后以 `closedAt` 计算 180 天；其他任务以 `expiresAt` 计算。归档顺序为子评论/
+反应、存储对象、上传会话、父任务，任一步失败都保留 `retirementPending` 供下一次重试。
+反馈 180 天后归档，分享归因 90 天后归档；过期限流桶和 90 天前终态上传会话元数据物理删除。
 
 归因字段白名单见 [[sharing-attribution|分享与归因]]；公共数据限制见
 [[privacy-security|隐私与安全]]。

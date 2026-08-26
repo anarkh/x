@@ -1,20 +1,25 @@
+import config from './config.js';
+
 // Application-level consent records. WeChat system permissions remain separate:
 // withdrawing here stops this app from making the related calls, while users
 // can also revoke the operating-system permission in WeChat settings.
 
-export const AGREEMENT_VERSION = '2026-07-31';
-export const PRIVACY_POLICY_VERSION = '2026-07-31';
-export const LOCATION_PURPOSE_VERSION = '2026-07-28';
+export const AGREEMENT_VERSION = '2026-08-04';
+export const PRIVACY_POLICY_VERSION = '2026-08-07';
+export const LOCATION_PURPOSE_VERSION = '2026-08-07';
 
 const LOCATION_CONSENT_KEY = 'privacy_location_consent';
 const USER_AGREEMENT_CONSENT_KEY = 'privacy_user_agreement_consent';
 const PRIVACY_POLICY_CONSENT_KEY = 'privacy_policy_consent';
 const LEGACY_AGREEMENT_CONSENT_KEY = 'privacy_agreement_consent';
+const CONSENT_SYNC_KEY = 'privacy_cloud_consent_sync';
+let consentSyncPromise = null;
 
 const LOCATION_CONSENT_TEXT = [
-  '我们需要获取你的当前位置，用于计算附近任务；发布任务时，地点和精确经纬度会随任务向其他用户公开。',
+  '我们需要获取你的当前位置，并将其作为查询中心发送给腾讯云开发云函数，用于检索附近任务；返回结果后会在本机计算距离。',
+  '浏览查询中心不会作为任务内容向其他用户公开；发布任务时，地点和精确经纬度会随任务向其他用户公开。',
   '位置信息属于敏感个人信息，本次授权仅用于上述功能。',
-  '拒绝后仍可使用默认中心浏览本地示例；发布任务需要当前位置。'
+  '拒绝后仍可使用默认中心浏览真实共享任务；发布任务需要当前位置。'
 ].join('\n');
 
 function readConsent(key) {
@@ -74,6 +79,119 @@ export function hasLegalConsents() {
   return hasUserAgreementConsent() && hasPrivacyPolicyConsent();
 }
 
+function cloudConfigured() {
+  return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
+}
+
+function cloudAvailable() {
+  let cloudReady = true;
+  try {
+    const app = getApp();
+    cloudReady = !app || !app.globalData || app.globalData.cloudReady !== false;
+  } catch (error) {
+    cloudReady = true;
+  }
+  return Boolean(cloudConfigured() && wx.cloud && wx.cloud.callFunction && cloudReady);
+}
+
+function writePendingConsentSync(action) {
+  const pending = {
+    action,
+    syncId: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`,
+    agreementVersion: AGREEMENT_VERSION,
+    privacyVersion: PRIVACY_POLICY_VERSION,
+    updatedAt: Date.now()
+  };
+  try {
+    wx.setStorageSync(CONSENT_SYNC_KEY, pending);
+  } catch (error) {
+    console.warn('[privacy] failed to persist cloud consent sync state', error);
+  }
+  return pending;
+}
+
+function readPendingConsentSync() {
+  try {
+    const pending = wx.getStorageSync(CONSENT_SYNC_KEY);
+    return pending && typeof pending === 'object' ? pending : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function clearPendingConsentSync() {
+  try {
+    wx.removeStorageSync(CONSENT_SYNC_KEY);
+  } catch (error) {
+    console.warn('[privacy] failed to clear cloud consent sync state', error);
+  }
+}
+
+async function callConsentFunction(pending) {
+  const result = await wx.cloud.callFunction({
+    name: config.cloud.functions.posts,
+    data: pending.action === 'recordConsent'
+      ? {
+          action: 'recordConsent',
+          agreementVersion: pending.agreementVersion,
+          privacyVersion: pending.privacyVersion
+        }
+      : { action: 'withdrawConsent' }
+  });
+  const payload = result.result || {};
+  if (!payload.ok) {
+    const error = new Error(payload.message || '协议状态云端同步失败');
+    error.code = payload.code || 'CONSENT_SYNC_FAILED';
+    throw error;
+  }
+  return payload.data || {};
+}
+
+export async function syncPendingConsentState() {
+  if (consentSyncPromise) {
+    return consentSyncPromise.then(() => syncPendingConsentState());
+  }
+  const pending = readPendingConsentSync();
+  if (!pending) {
+    return { synced: true, pending: false };
+  }
+  if (!cloudConfigured()) {
+    clearPendingConsentSync();
+    return { synced: false, pending: false, localOnly: true };
+  }
+  if (!cloudAvailable()) {
+    return { synced: false, pending: true, code: 'CLOUD_UNAVAILABLE' };
+  }
+  consentSyncPromise = callConsentFunction(pending)
+    .then((data) => {
+      const latest = readPendingConsentSync();
+      if (latest && latest.syncId === pending.syncId) {
+        clearPendingConsentSync();
+      }
+      return { synced: true, pending: false, data };
+    })
+    .catch((error) => ({
+      synced: false,
+      pending: true,
+      code: error.code || 'CONSENT_SYNC_FAILED',
+      error
+    }))
+    .finally(() => {
+      consentSyncPromise = null;
+    });
+  return consentSyncPromise;
+}
+
+export async function ensureConsentSynced() {
+  const result = await syncPendingConsentState();
+  if (!result.synced && !result.localOnly) {
+    const error = result.error || new Error('协议状态尚未同步，请检查网络后重试');
+    error.code = result.code || 'CONSENT_SYNC_FAILED';
+    throw error;
+  }
+  return result;
+}
+
 export function recordLegalConsents(granted) {
   const agreement = recordUserAgreementConsent(granted);
   const privacy = recordPrivacyPolicyConsent(granted);
@@ -82,12 +200,13 @@ export function recordLegalConsents(granted) {
   } catch (error) {
     console.warn('[privacy] failed to remove legacy consent', error);
   }
-  return { agreement, privacy };
+  writePendingConsentSync(granted ? 'recordConsent' : 'withdrawConsent');
+  return syncPendingConsentState().then((sync) => ({ agreement, privacy, sync }));
 }
 
 export function withdrawPrivacyConsents() {
   recordLocationConsent(false);
-  recordLegalConsents(false);
+  return recordLegalConsents(false);
 }
 
 export function privacyConsentState() {

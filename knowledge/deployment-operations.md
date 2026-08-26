@@ -2,96 +2,87 @@
 
 ## 当前云环境
 
-2026-07-31 使用 CloudBase CLI 只读核验：
+2026-08-07 管理面回读：
 
-| 项目 | 核验结果 |
+| 项目 | 结果 |
 | --- | --- |
-| 环境 ID | `cloud1-d4ga42hl16934fbdf` |
-| 状态 | `NORMAL` |
-| 地域 | `ap-shanghai`（中国大陆上海） |
-| 数据库 | `RUNNING`，`ap-shanghai` |
-| 云存储 | `NORMAL`，`ap-shanghai` |
-| 云函数命名空间 | `ap-shanghai` |
-| 静态存储 | `online`，`ap-shanghai` |
+| 环境 | `cloud1-d4ga42hl16934fbdf` |
+| 状态 / 地域 | `NORMAL` / `ap-shanghai`（中国大陆上海） |
+| 套餐 | 2026-09-29 到期，未开启自动续费 |
+| 日志 | CLS 未开通，生产检索与告警仍是阻塞 |
 
-地域是平台实时元数据，不从环境 ID 推断。切换环境或迁移资源后必须重新执行详情核验。
+地域是平台实时元数据，不能从环境名推断。迁移环境后必须同步更新隐私政策。
 
 ## CloudBase 资源
 
-正式共享模式需要：
+生产已存在 10 个集合：`posts`、`post_reactions`、`post_comments`、`feedback_items`、
+`viral_attribution_events`、`admins`、`user_accounts`、`rate_limit_buckets`、
+`upload_sessions`、`system_counters`。
 
-| 资源 | 用途 |
-| --- | --- |
-| `posts` | 任务 |
-| `post_reactions` | 用户信任动作与去重 |
-| `post_comments` | 评论、举报和隐藏状态 |
-| `feedback_items` | 反馈与个人信息权利申请 |
-| `viral_attribution_events` | 最小分享归因事件 |
-| `admins` | 管理员身份 |
-| Cloud Storage | 任务图片 |
+十个集合客户端权限均为 `read/create/update/delete:false`。客户端不直接读写数据库。
 
-客户端不应直接读写这些业务集合，生产安全规则应只允许云函数访问。
+V2 新增索引覆盖：
 
-## 必要索引
+- 任务 ID、marker 唯一性、`location` 2dsphere、到期/关闭保留查询。
+- 管理员角色、普通/举报评论、反应、反馈和分享归因保留查询。
+- 上传过期、终态元数据、头像替换与引用检查。
+- 过期限流桶清理。
 
-- `post_comments(postId, status, createdAt desc)`：普通评论列表。
-- `post_comments(reportCount, lastReportedAt desc)`：管理员举报队列。
-
-实际索引字段顺序必须以部署后的查询计划验证；缺失索引是部署阻塞，不应被解释为空数据。
+索引名及实际回读见仓库根目录 `CLOUDBASE_DEPLOY.md`。
 
 ## 云函数
 
-部署：
+- `postsV2`：Nodejs20.19，60 秒；业务、公开分享、上传、内容安全、账户和限流。
+- `getMyRoleV2`：Nodejs20.19，5 秒；管理员身份查询。
+- `dataRetentionV2`：Nodejs20.19，120 秒；每天 03:17 定时执行，禁止客户端调用。
 
-- `cloudfunctions/posts`
-- `cloudfunctions/getMyRole`
-- `cloudfunctions/dataRetention`
+2026-08-07 已重新部署 `postsV2` 与 `dataRetentionV2`：缺失文档判断兼容当前 Nodejs20
+返回的 `document with _id ... does not exist` 文案，并避免把缺失集合误判为缺失文档；
+`postsV2` 同时将隐私政策版本升级至 2026-08-07。两者回读为 Active，retention 的 03:17
+定时触发器保持启用。真实 DevTools 的朋友圈只读读取成功，证明新限流桶可在文档不存在时
+正常初始化；新版同意后的身份化 feed 仍需用户真实确认后验收。
 
-`posts/config.json` 必须声明：
+旧 `posts`、`getMyRole`、`dataRetention` 保留但已禁止客户端调用。重新开放旧函数会绕过
+V2 的同意、封禁、限流、地理范围、作者可信来源和数据最小化门禁，是发布阻塞。
 
-- `security.msgSecCheck`
-- `security.imgSecCheck`
+CloudBase 当前最高运行时为 Nodejs20.19；Node 20 已超过上游维护期。平台提供新运行时后
+应优先迁移，不能把“平台可选”误写成“上游仍受支持”。
 
-部署后权限可能存在缓存延迟。必须分别验证正常文本、`review/risky`、错误码 `87014`、
-权限缺失和图片超限/异常，而不是只验证一次成功请求。
+## 数据保留
 
-`dataRetention` 每日 03:17 运行归档任务：任务及其评论/信任动作、反馈在到期 180 天后
-标记为 `retired`，分享归因日志在 90 天后标记为 `retired`。归档数据停止进入业务查询，
-但不会被主动物理删除；部署后必须确认 `dailyRetentionSweep` 定时触发器存在。
+`dataRetentionV2`：
+
+- 任务在到期或关闭 180 天后，按子评论/反应、图片、上传会话、父任务的顺序处理。
+- 任一步失败保留 `retirementPending` 并让本轮失败，供下一次触发器重试与告警。
+- 反馈 180 天、分享归因 90 天后归档。
+- 过期限流桶和 90 天前 `deleted/expired` 上传会话元数据物理删除。
+- 过期未绑定上传和不确定上传对象由严格随机路径校验后清理。
+- 被替换头像在 24 小时宽限后检查账户、未归档任务和可见评论引用；有引用保留，无引用删除。
 
 ## 云存储
 
-- 上传路径在 `posts/` 下随机化，不包含稳定用户标识。
-- 保存到任务中的值只使用 `cloud://` fileID。
-- 上传后由云函数下载并执行图片安全检查。
-- 配置容量上限、访问规则和过期任务图片清理策略。
+存储权限为 READONLY。客户端把受限 base64 交给 `postsV2`，服务端校验真实类型、尺寸、大小
+和内容安全后写入 `uploads/posts` 或 `uploads/avatars` 随机路径。数据库只保存 `cloud://`
+fileID；公共 DTO 过滤非 cloud 媒体。
+
+2026-08-04 已将 3 个稳定嵌套旧路径对象迁移到随机路径，哈希与数据库引用回读一致后删除
+旧对象。原内容仍在新路径和当次本地临时备份中。
 
 ## 运行模式
 
 | 条件 | 行为 |
 | --- | --- |
-| CloudBase 未启用 | 使用本地 mock / storage，适合开发 |
-| CloudBase 已启用且法律同意有效 | 使用共享云端路径 |
-| 法律同意缺失或已撤回 | 停止新的云端业务读取和归因 |
-| 内容安全不可用 | 发布/评论明确失败 |
-| 管理通道不可用 | 举报/隐藏/审核明确失败 |
-| 归因上报失败 | 不阻塞主业务，保留最小本地事件 |
-
-## DevTools 服务端口
-
-仓库保留只读检查和显式恢复工具用于诊断 WeChat DevTools 服务端口。端口不可达只说明当前
-环境无法执行自动 smoke；它不能证明 UI 失败或通过。任何退出/重开 DevTools 的动作都应
-显式选择，默认诊断不得产生副作用。
+| CloudBase 未启用且显式开发开关开启 | mock / storage，并显示开发示例标识 |
+| CloudBase 已启用、当前同意已同步 | 身份化附近读取和写操作 |
+| 明确分享、未同意或同步失败 | 只读目标任务/评论公共 DTO |
+| CloudBase 读取失败 | 显式可重试错误，不展示 mock 或伪空数据 |
+| 共享写失败或结果未知 | 显式失败/可重试，不写本地成功，不误删可能已绑定图片 |
+| 归因上报失败 | 不阻塞主业务，仅保留字段白名单内的最小事件 |
 
 ## 上线后监控
 
-至少监控：
-
-- 云函数调用量、错误率、延迟和冷启动。
-- 数据库读写量与索引错误。
-- 存储用量、上传失败和清理任务。
-- 内容安全不可用/风险拦截比例。
-- 用户举报、评论审核积压和反馈。
-- 分享落地、转化和二跳事件的聚合趋势，不采集额外个人信息。
+至少需要：函数错误率、延迟、冷启动、内容安全不可用、数据库索引错误、保留任务失败、
+上传/清理失败、存储容量、举报积压和权利申请 SLA。2026-08-07 回读仍没有可用 CLS 查询能力，因此这项
+仍阻塞正式上线；购买或开启自动续费必须由项目负责人决定。
 
 完整发布门槛见 [[release-readiness|上线状态与路线图]]。

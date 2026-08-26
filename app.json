@@ -52,7 +52,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于显示附近任务并发布当前位置"
+      "desc": "用于将当前位置作为查询中心检索附近任务，并发布当前位置"
     }
   },
   "requiredPrivateInfos": [

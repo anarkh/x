@@ -1,5 +1,5 @@
 import config from './config.js';
-import { hasLegalConsents } from './privacy.js';
+import { ensureConsentSynced, hasLegalConsents } from './privacy.js';
 
 const USER_STORAGE_KEY = 'user';
 const BEIDOU_NAMES = ['天枢', '天璇', '天玑', '天权', '玉衡', '开阳', '摇光'];
@@ -102,11 +102,19 @@ export function updateUserProfile(profile = {}) {
 }
 
 function canUseCloudRole() {
+  let cloudReady = true;
+  try {
+    const app = getApp();
+    cloudReady = !app || !app.globalData || app.globalData.cloudReady !== false;
+  } catch (error) {
+    cloudReady = true;
+  }
   return Boolean(
     config.cloud
     && config.cloud.enabled
     && config.cloud.envId
     && wx.cloud
+    && cloudReady
     && hasLegalConsents()
   );
 }
@@ -149,8 +157,8 @@ export function formatAdminRoleError(error) {
   const rawMessage = String(error && (error.errMsg || error.message || error) || '');
   if (rawMessage.indexOf('wx-server-sdk') >= 0) {
     return {
-      reason: 'getMyRole 云函数依赖未安装',
-      nextStep: '在微信开发者工具中右键 cloudfunctions/getMyRole，选择“上传并部署：云端安装依赖”后重试。',
+      reason: `${config.cloud.functions.roles} 云函数依赖未安装`,
+      nextStep: `在微信开发者工具中部署 ${config.cloud.functions.roles} 并安装依赖后重试。`,
       needsFunctionDeploy: true
     };
   }
@@ -160,13 +168,13 @@ export function formatAdminRoleError(error) {
     || rawMessage.indexOf('ResourceNotFound') >= 0
   ) {
     return {
-      reason: 'getMyRole 云函数未部署或环境不匹配',
-      nextStep: '确认云开发环境后，重新上传部署 getMyRole 云函数。'
+      reason: `${config.cloud.functions.roles} 云函数未部署或环境不匹配`,
+      nextStep: `确认云开发环境后，重新上传部署 ${config.cloud.functions.roles} 云函数。`
     };
   }
   return {
     reason: '管理员校验云函数暂不可用',
-    nextStep: '检查云开发环境、getMyRole 云函数部署状态和 admins 集合后重试。'
+    nextStep: `检查云开发环境、${config.cloud.functions.roles} 云函数部署状态和 admins 集合后重试。`
   };
 }
 
@@ -181,10 +189,21 @@ export async function refreshAdminRole() {
       user
     };
   }
+  try {
+    await ensureConsentSynced();
+  } catch (error) {
+    const user = saveAdminCheckFallbackUser(previous);
+    return {
+      ok: false,
+      message: '协议状态尚未同步，请稍后重试',
+      check: adminCheckInfo({}, '协议状态尚未同步'),
+      user
+    };
+  }
   let result = null;
   try {
     result = await wx.cloud.callFunction({
-      name: 'getMyRole'
+      name: config.cloud.functions.roles
     });
   } catch (error) {
     const user = saveAdminCheckFallbackUser(previous);

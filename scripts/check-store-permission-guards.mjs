@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 
+import config from '../utils/config.js';
 import { resolvePost } from '../utils/store.js';
+
+// Local permission behavior is only available in the explicit CloudBase-off
+// development mode; production must never fall back to these records.
+config.cloud.enabled = false;
 
 const POST_ID = 'permission_post';
 const now = Date.now();

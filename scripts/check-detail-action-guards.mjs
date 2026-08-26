@@ -2,11 +2,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatOptionalDistance } from '../utils/geo.js';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const detailJs = readFileSync(join(rootDir, 'pages/detail/detail.js'), 'utf8');
 const detailWxml = readFileSync(join(rootDir, 'pages/detail/detail.wxml'), 'utf8');
 const storeJs = readFileSync(join(rootDir, 'utils/store.js'), 'utf8');
+
+assert.equal(formatOptionalDistance(null), '距离未知');
+assert.equal(formatOptionalDistance(undefined), '距离未知');
+assert.equal(formatOptionalDistance(''), '距离未知');
+assert.equal(formatOptionalDistance('   '), '距离未知');
+assert.equal(formatOptionalDistance('null'), '距离未知');
+assert.equal(formatOptionalDistance(-1), '距离未知');
+assert.equal(formatOptionalDistance(0), '0m');
+assert.equal(formatOptionalDistance(1200), '1.2km');
+assert.match(detailJs, /distanceText: formatOptionalDistance\(raw\.distance\)/);
 
 assert.match(detailJs, /busyAction:\s*''/, 'Detail page should track the active trust action.');
 assert.match(detailJs, /resolving:\s*false/, 'Detail page should track resolve submission state.');

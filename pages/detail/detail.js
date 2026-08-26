@@ -44,8 +44,17 @@ import {
   resolveActionLabel,
   statusLabel
 } from '../../utils/format.js';
+import {
+  buildEntryContext,
+  canFallbackToPublicShareRead,
+  shouldUsePublicShareRead
+} from '../../utils/entry-context.js';
+import { idempotentSubmission } from '../../utils/idempotency.js';
+import { hasLegalConsents } from '../../utils/privacy.js';
+import { formatOptionalDistance } from '../../utils/geo.js';
 
 const MAX_COMMENT_LENGTH = 120;
+const app = getApp();
 
 const COMMENT_REPORT_REASONS = [
   { value: 'spam', label: '垃圾广告' },
@@ -59,9 +68,9 @@ function publisherInitial(name) {
   return (String(name || '').trim().slice(0, 1) || '邻').toUpperCase();
 }
 
-function decorateDetailPost(raw) {
+function decorateDetailPost(raw, options = {}) {
   const user = getCurrentUser();
-  const canReact = raw.status === 'active' || raw.status === 'stale';
+  const canReact = !options.readOnly && (raw.status === 'active' || raw.status === 'stale');
   const canResolve = canReact && (isAdmin(user) || raw.isMine);
   const canShowResolve = canResolve && raw.category !== 'check_in';
   const publisherName = String(raw.publisher || '附近用户').trim() || '附近用户';
@@ -73,7 +82,7 @@ function decorateDetailPost(raw) {
     statusText: statusLabel(raw.status),
     createdText: formatCreatedAt(raw.createdAt),
     expiryText: raw.status === 'resolved' ? '已关闭' : formatTimeLeft(raw.expiresAt, raw.expiryType),
-    distanceText: `${raw.distance}m`,
+    distanceText: formatOptionalDistance(raw.distance),
     publisherName,
     publisherAvatarUrl: raw.publisherAvatarUrl || '',
     publisherInitial: publisherInitial(publisherName),
@@ -115,11 +124,17 @@ Page({
     appInfo: config.appInfo,
     post: null,
     loading: true,
+    loadOutcome: '',
+    loadErrorText: '',
+    readOnlyMode: false,
+    timelineSinglePage: false,
     showPublishSuccess: false,
     showShareReceiverGuide: false,
     isGuest: true,
     comments: [],
     commentsLoading: false,
+    commentsError: '',
+    publicShareRead: false,
     trustInsight: null,
     publishSpreadPlan: null,
     shareReceiverGuide: null,
@@ -151,10 +166,16 @@ Page({
       ...query,
       receiverAction: query.receiverAction || ''
     };
-    const attributionSession = createViralAttributionSession(entryQuery);
+    const entryContext = buildEntryContext(entryQuery);
+    const attributionSession = !entryContext.readOnly && hasLegalConsents()
+      ? createViralAttributionSession(entryQuery)
+      : null;
     this.setData({
       id: entryQuery.id || '',
       entryQuery,
+      entryContext,
+      readOnlyMode: entryContext.readOnly,
+      timelineSinglePage: entryContext.timelineSinglePage,
       showPublishSuccess: entryQuery.from === 'publish',
       showShareReceiverGuide: entryQuery.from === 'share',
       shareReceiverActionStrip: null,
@@ -163,7 +184,9 @@ Page({
       attributionLoadedRecorded: false,
       attributionBlockedRecorded: false
     });
-    recordShareDetailLanding(attributionSession);
+    if (this.canRecordAttribution()) {
+      recordShareDetailLanding(attributionSession);
+    }
     this.configureShareMenu(null);
   },
 
@@ -184,23 +207,45 @@ Page({
       shareReceiverActionStrip: null,
       actionRelayPrompt: null,
       commentRelayPrompt: null,
-      receiverConversionPrompt: null
+      receiverConversionPrompt: null,
+      loadOutcome: '',
+      loadErrorText: ''
     });
     let raw = null;
     let blockedReason = 'not_found';
+    const entryContext = this.data.entryContext || {};
+    let publicShareRead = shouldUsePublicShareRead(entryContext, hasLegalConsents());
+    const center = app.globalData.locationKnown ? app.globalData.center : null;
     try {
-      raw = await getPost(this.data.id);
+      raw = await getPost(this.data.id, {
+        publicShare: publicShareRead,
+        center
+      });
     } catch (error) {
-      blockedReason = 'load_failed';
-      console.warn('[detail] failed to load post', error);
+      if (!publicShareRead && canFallbackToPublicShareRead(entryContext, error && error.code)) {
+        try {
+          publicShareRead = true;
+          raw = await getPost(this.data.id, { publicShare: true, center });
+        } catch (fallbackError) {
+          blockedReason = 'load_failed';
+          this.lastLoadError = fallbackError;
+          console.warn('[detail] failed to load public share fallback', fallbackError);
+        }
+      } else {
+        blockedReason = 'load_failed';
+        this.lastLoadError = error;
+        console.warn('[detail] failed to load post', error);
+      }
     }
+    this.setData({ publicShareRead });
     this.renderPost(raw, blockedReason);
     if (raw) {
-      this.loadComments();
+      this.loadComments(publicShareRead);
     } else {
       this.setData({
         comments: [],
         commentsLoading: false,
+        commentsError: '',
         trustInsight: null,
         publishSpreadPlan: null,
         shareReceiverGuide: null,
@@ -216,7 +261,9 @@ Page({
   renderPost(raw, blockedReason = 'not_found') {
     if (!raw) {
       if (!this.data.attributionBlockedRecorded) {
-        recordShareDetailBlocked(this.data.attributionSession, blockedReason);
+        if (this.canRecordAttribution()) {
+          recordShareDetailBlocked(this.data.attributionSession, blockedReason);
+        }
       }
       this.configureShareMenu(null);
       this.setData({
@@ -229,13 +276,19 @@ Page({
         receiverConversionPrompt: null,
         shareMessage: null,
         attributionBlockedRecorded: true,
+        loadOutcome: blockedReason,
+        loadErrorText: blockedReason === 'load_failed'
+          ? '任务暂时加载失败，请检查网络后重试'
+          : '',
         loading: false
       });
       return;
     }
-    const post = decorateDetailPost(raw);
+    const post = decorateDetailPost(raw, { readOnly: this.data.readOnlyMode });
     if (!this.data.attributionLoadedRecorded) {
-      recordShareDetailLoaded(this.data.attributionSession, post);
+      if (this.canRecordAttribution()) {
+        recordShareDetailLoaded(this.data.attributionSession, post);
+      }
     }
     this.configureShareMenu(post);
     this.setData({
@@ -250,6 +303,8 @@ Page({
       receiverConversionPrompt: null,
       shareMessage: this.buildShareMessage(post, this.data.comments.length),
       attributionLoadedRecorded: true,
+      loadOutcome: 'loaded',
+      loadErrorText: '',
       loading: false
     });
   },
@@ -289,12 +344,18 @@ Page({
   },
 
   buildShareReceiverActionStrip(post) {
+    if (this.data.readOnlyMode) {
+      return null;
+    }
     return buildShareReceiverActionStrip(post, {
       entryFrom: this.data.entryQuery.from
     });
   },
 
   buildAttributedRelayShare(post, path, options = {}) {
+    if (!this.canRecordAttribution()) {
+      return { path, relaySession: null };
+    }
     const relaySession = createViralRelaySession(this.data.attributionSession, post, options);
     return {
       path: appendViralRelayParams(path, relaySession),
@@ -302,13 +363,32 @@ Page({
     };
   },
 
-  async loadComments() {
+  canRecordAttribution() {
+    return Boolean(
+      !this.data.readOnlyMode
+      && this.data.attributionSession
+      && hasLegalConsents()
+    );
+  },
+
+  recordRelay(post, options = {}) {
+    if (!this.canRecordAttribution()) {
+      return;
+    }
+    recordShareRelay(this.data.attributionSession, post, options);
+  },
+
+  async loadComments(publicShareOverride) {
     if (!this.data.id) {
       return;
     }
-    this.setData({ commentsLoading: true });
+    this.setData({ commentsLoading: true, commentsError: '' });
     try {
-      const comments = await listPostComments(this.data.id);
+      const comments = await listPostComments(this.data.id, {
+        publicShare: typeof publicShareOverride === 'boolean'
+          ? publicShareOverride
+          : this.data.publicShareRead
+      });
       const nextComments = comments.map(decorateComment);
       this.setData({
         comments: nextComments,
@@ -319,11 +399,15 @@ Page({
         shareReceiverGuide: this.buildShareReceiverGuide(this.data.post, nextComments.length),
         shareReceiverActionStrip: this.buildShareReceiverActionStrip(this.data.post),
         shareMessage: this.buildShareMessage(this.data.post, nextComments.length),
-        commentsLoading: false
+        commentsLoading: false,
+        commentsError: ''
       });
     } catch (error) {
       console.warn('[detail] failed to load comments', error);
-      this.setData({ commentsLoading: false });
+      this.setData({
+        commentsLoading: false,
+        commentsError: '评论暂时加载失败，点击重试'
+      });
     }
   },
 
@@ -362,6 +446,10 @@ Page({
   },
 
   openCommentDialog() {
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '请打开完整小程序后互动', icon: 'none' });
+      return;
+    }
     if (!this.data.post || !this.data.post.canComment) {
       wx.showToast({ title: '当前任务暂不能评论', icon: 'none' });
       return;
@@ -387,6 +475,10 @@ Page({
     if (this.data.commentSubmitting) {
       return;
     }
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '当前为只读模式', icon: 'none' });
+      return;
+    }
     if (!this.data.post || !this.data.post.canComment) {
       wx.showToast({ title: '当前任务暂不能评论', icon: 'none' });
       return;
@@ -408,7 +500,13 @@ Page({
 
     this.setData({ commentSubmitting: true });
     try {
-      const comment = await createPostComment(this.data.id, body);
+      this.commentSubmission = idempotentSubmission(
+        this.commentSubmission,
+        { postId: this.data.id, body },
+        'comment'
+      );
+      const comment = await createPostComment(this.data.id, body, this.commentSubmission);
+      this.commentSubmission = null;
       const nextComments = [
         decorateComment(comment),
         ...this.data.comments.filter((item) => item.id !== comment.id)
@@ -416,7 +514,9 @@ Page({
       const receiverConversionPrompt = buildReceiverConversionPrompt(this.data.post, 'comment', {
         entryFrom: this.data.entryQuery.from
       });
-      recordShareConversion(this.data.attributionSession, this.data.post, 'comment');
+      if (this.canRecordAttribution()) {
+        recordShareConversion(this.data.attributionSession, this.data.post, 'comment');
+      }
       this.setData({
         comments: nextComments,
         trustInsight: formatTrustInsight(this.data.post, nextComments.length),
@@ -450,6 +550,15 @@ Page({
         wx.showToast({ title: '内容审核暂不可用，请稍后再试', icon: 'none' });
         return;
       }
+      if (error && error.code === 'RATE_LIMITED') {
+        wx.showToast({ title: '评论过于频繁，请稍后重试', icon: 'none' });
+        return;
+      }
+      if (error && error.code === 'IDEMPOTENCY_CONFLICT') {
+        this.commentSubmission = null;
+        wx.showToast({ title: '评论内容已变化，请重新发送', icon: 'none' });
+        return;
+      }
       console.warn('[detail] failed to submit comment', error);
       wx.showToast({
         title: error && error.code === 'POST_CLOSED' ? '当前任务暂不能评论' : '评论失败，请稍后再试',
@@ -461,6 +570,10 @@ Page({
   },
 
   openCommentReportDialog(event) {
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '请打开完整小程序后举报', icon: 'none' });
+      return;
+    }
     if (getCurrentUser().isGuest) {
       this.setData({ isGuest: true });
       this.promptLogin();
@@ -497,6 +610,10 @@ Page({
 
   async submitCommentReport() {
     if (this.data.commentReporting) {
+      return;
+    }
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '当前为只读模式', icon: 'none' });
       return;
     }
     if (!this.data.commentReportReason) {
@@ -545,6 +662,10 @@ Page({
     if (this.data.busyAction) {
       return;
     }
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '请打开完整小程序后互动', icon: 'none' });
+      return;
+    }
     if (hasReactedToPost(this.data.id, action)) {
       wx.showToast({
         title: '这条已记录过',
@@ -566,7 +687,9 @@ Page({
       const receiverConversionPrompt = buildReceiverConversionPrompt(post, action, {
         entryFrom: this.data.entryQuery.from
       });
-      recordShareConversion(this.data.attributionSession, post, action);
+      if (this.canRecordAttribution()) {
+        recordShareConversion(this.data.attributionSession, post, action);
+      }
       this.setData({
         actionRelayPrompt: receiverConversionPrompt ? null : buildActionRelayPrompt(post, action),
         commentRelayPrompt: null,
@@ -584,6 +707,10 @@ Page({
   },
 
   resolve() {
+    if (this.data.readOnlyMode) {
+      wx.showToast({ title: '当前为只读模式', icon: 'none' });
+      return;
+    }
     if (!this.data.post || !this.data.post.canResolve) {
       wx.showToast({
         title: '只有发布者或管理员可关闭',
@@ -645,7 +772,7 @@ Page({
         conversionAction: 'comment',
         shareChannel: 'app_message'
       });
-      recordShareRelay(this.data.attributionSession, post, {
+      this.recordRelay(post, {
         conversionAction: 'comment',
         shareChannel: 'app_message',
         relaySession: relayShare.relaySession
@@ -664,7 +791,7 @@ Page({
         conversionAction: 'confirm',
         shareChannel: 'app_message'
       });
-      recordShareRelay(this.data.attributionSession, post, {
+      this.recordRelay(post, {
         conversionAction: 'confirm',
         shareChannel: 'app_message',
         relaySession: relayShare.relaySession
@@ -684,7 +811,7 @@ Page({
         conversionAction,
         shareChannel: 'app_message'
       });
-      recordShareRelay(this.data.attributionSession, post, {
+      this.recordRelay(post, {
         conversionAction,
         shareChannel: 'app_message',
         relaySession: relayShare.relaySession
@@ -701,7 +828,7 @@ Page({
     const relayShare = this.buildAttributedRelayShare(post, ordinarySharePath, {
       shareChannel: 'app_message'
     });
-    recordShareRelay(this.data.attributionSession, post, {
+    this.recordRelay(post, {
       shareChannel: 'app_message',
       relaySession: relayShare.relaySession
     });
@@ -714,10 +841,13 @@ Page({
   onShareTimeline() {
     const post = this.data.post;
     const payload = buildDetailTimelineShare(post);
+    if (!this.canRecordAttribution()) {
+      return payload;
+    }
     const relaySession = createViralRelaySession(this.data.attributionSession, post, {
       shareChannel: 'timeline'
     });
-    recordShareRelay(this.data.attributionSession, post, {
+    this.recordRelay(post, {
       shareChannel: 'timeline',
       relaySession
     });
@@ -730,6 +860,23 @@ Page({
   focusedMapUrl(postId) {
     const id = encodeURIComponent(postId || '');
     return id ? `/pages/map/map?focusPostId=${id}&showList=1` : '/pages/map/map';
+  },
+
+  retryLoadPost() {
+    this.loadPost();
+  },
+
+  retryComments() {
+    this.loadComments();
+  },
+
+  openFullMiniProgram() {
+    const postId = this.data.post && this.data.post.id ? this.data.post.id : this.data.id;
+    wx.reLaunch({
+      url: postId
+        ? `/pages/detail/detail?id=${encodeURIComponent(postId)}&from=share`
+        : '/pages/map/map'
+    });
   },
 
   goHomeWithPost() {

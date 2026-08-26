@@ -1,9 +1,8 @@
 import config from './config.js';
 import { getCurrentUser } from './auth.js';
-import { hasLegalConsents } from './privacy.js';
+import { ensureConsentSynced, hasLegalConsents } from './privacy.js';
 
 const FEEDBACK_STORAGE_KEY = 'feedback_items';
-const FEEDBACK_FUNCTION_NAME = 'posts';
 
 function cloudConfigured() {
   return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
@@ -32,16 +31,34 @@ function cloudError(code, message) {
 }
 
 async function callFeedbackFunction(action, data = {}) {
-  const result = await wx.cloud.callFunction({
-    name: FEEDBACK_FUNCTION_NAME,
-    data: {
-      action,
-      ...data
+  let result = null;
+  try {
+    result = await wx.cloud.callFunction({
+      name: config.cloud.functions.posts,
+      data: {
+        action,
+        ...data
+      }
+    });
+  } catch (error) {
+    if (action === 'createFeedback') {
+      const target = error instanceof Error
+        ? error
+        : cloudError(error && error.code, String(error && (error.errMsg || error.message) || '反馈云端请求失败'));
+      target.commitStatus = 'unknown';
+      throw target;
     }
-  });
-  const payload = result.result || {};
-  if (!payload.ok) {
-    throw cloudError(payload.code, payload.message);
+    throw error;
+  }
+  const payload = result && result.result && typeof result.result === 'object'
+    ? result.result
+    : {};
+  if (payload.ok !== true) {
+    const error = cloudError(payload.code, payload.message);
+    error.commitStatus = payload.ok === false || action !== 'createFeedback'
+      ? 'rejected'
+      : 'unknown';
+    throw error;
   }
   return payload.data || {};
 }
@@ -91,24 +108,33 @@ function buildLocalFeedback(input) {
   };
 }
 
-export async function createFeedback(input) {
+export async function createFeedback(input, request) {
   const item = buildLocalFeedback(input);
   const isPrivacyRequest = item.type === 'privacy';
   if (cloudConfigured()) {
+    const requestId = String(request && request.requestId || '').trim();
+    if (!requestId) {
+      throw cloudError('VALIDATION_FAILED', '请求标识缺失，请重新提交');
+    }
     if (!shouldUseCloud(isPrivacyRequest)) {
       throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈通道暂不可用，请稍后再试');
     }
+    if (!isPrivacyRequest) {
+      await ensureConsentSynced();
+    }
     const data = await callFeedbackFunction('createFeedback', {
+      requestId,
       input: {
         type: item.type,
         body: item.body,
-        contact: item.contact,
-        nickname: item.nickname
+        contact: item.contact
       }
     });
     const feedback = normalizeFeedback(data.feedback);
     if (!feedback) {
-      throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈未送达，请稍后再试');
+      const error = cloudError('CLOUD_FEEDBACK_FAILED', '反馈提交结果无法确认，请使用原内容重试');
+      error.commitStatus = 'unknown';
+      throw error;
     }
     return { ...feedback, delivery: 'cloud' };
   }
@@ -132,6 +158,7 @@ export async function listFeedback() {
   if (!shouldUseCloud()) {
     throw cloudError('CLOUD_FEEDBACK_FAILED', '反馈通道暂不可用，请稍后再试');
   }
+  await ensureConsentSynced();
   const data = await callFeedbackFunction('listFeedback');
   return (data.feedbacks || [])
     .map(normalizeFeedback)

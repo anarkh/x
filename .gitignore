@@ -14,6 +14,8 @@ project.private.config.json
 mcp-gateway/
 skills-lock.json
 style-comparison.html
+ui-gacha*.html
+ui-gacha*-preview.png
 
 # Runtime logs
 log/

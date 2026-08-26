@@ -6,7 +6,7 @@ import {
   intentLabel,
   statusLabel
 } from './format.js';
-import { formatDistance } from './geo.js';
+import { formatOptionalDistance } from './geo.js';
 
 export const actionMeta = {
   confirm: {
@@ -27,11 +27,6 @@ export function isOpenPost(post) {
   return post.status === 'active' || post.status === 'stale';
 }
 
-function safeDistance(value) {
-  const distance = Number(value);
-  return Number.isFinite(distance) ? distance : Number.POSITIVE_INFINITY;
-}
-
 export function decoratePost(post) {
   const imageUrls = Array.isArray(post.imageUrls) ? post.imageUrls : [];
   return {
@@ -49,10 +44,9 @@ export function decoratePost(post) {
 }
 
 export function decorateMapPost(post, selectedPostId = '') {
-  const distance = safeDistance(post.distance);
   return {
     ...decoratePost(post),
-    distanceText: Number.isFinite(distance) ? formatDistance(distance) : '距离未知',
+    distanceText: formatOptionalDistance(post.distance),
     isSelected: Boolean(selectedPostId && post.id === selectedPostId)
   };
 }

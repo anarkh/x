@@ -3,7 +3,7 @@ import config from './config.js';
 import { distanceMeters } from './geo.js';
 import { getCurrentUser, isAdmin } from './auth.js';
 import { addDiagnostic } from './diagnostics.js';
-import { hasLegalConsents } from './privacy.js';
+import { ensureConsentSynced, hasLegalConsents } from './privacy.js';
 
 const STORAGE_KEY = 'posts';
 const REACTIONS_STORAGE_KEY = 'post_reactions';
@@ -16,6 +16,7 @@ const MAX_COMMENT_LENGTH = 120;
 const COMMENT_REPORT_REASONS = ['spam', 'inappropriate', 'advertising', 'abuse', 'other'];
 const HOUR_MS = 60 * 60 * 1000;
 const CUSTOM_EXPIRY_MIN_OFFSET_MS = 30 * 60 * 1000;
+const MAX_PREPARED_UPLOAD_BYTES = 1024 * 1024;
 // Defense-in-depth keyword blacklist for the local (dev) fallback path. See the
 // mirrored list and rationale in cloudfunctions/posts/index.js: HIGH-PRECISION
 // only — contraband / illegal-service terms whose mere presence is almost
@@ -131,32 +132,23 @@ function cloudConfigured() {
   return Boolean(config.cloud && config.cloud.enabled && config.cloud.envId);
 }
 
-// Public gate for callers (e.g. the map) that want to run an optional cloud
-// takeover only when a cloud read would actually reach the backend: cloud is
-// configured, ready, and the user has accepted the current legal consents.
-export function canUseCloudPosts() {
-  return shouldUseCloud();
+function cloudAvailable() {
+  let cloudReady = true;
+  try {
+    const app = getApp();
+    cloudReady = !app || !app.globalData || app.globalData.cloudReady !== false;
+  } catch (error) {
+    cloudReady = true;
+  }
+  return Boolean(cloudConfigured() && wx.cloud && wx.cloud.callFunction && cloudReady);
 }
 
-function isCloudFallbackError(error) {
-  const message = String(error && (error.errMsg || error.message || ''));
-  const errCode = Number(error && error.errCode);
-  return error
-    && (error.code === 'MISSING_COLLECTION'
-      || error.code === 'NOT_FOUND'
-      || (!error.code && [-501000, -504002, -404011].indexOf(errCode) >= 0)
-      || (!error.code && errCode === 41002)
-      || (!error.code && message.indexOf('callFunction') >= 0)
-      || (!error.code && message.indexOf('cloud function') >= 0)
-      || (!error.code && message.indexOf('云函数') >= 0)
-      || message.indexOf('appid missing') >= 0
-      || message.indexOf('FunctionName') >= 0
-      || message.indexOf('function not found') >= 0
-      || message.indexOf('ResourceNotFound') >= 0);
+function localMockEnabled() {
+  return Boolean(!cloudConfigured() && config.development && config.development.useMockData);
 }
 
-function isCommentFallbackError(error) {
-  return isCloudFallbackError(error) || (error && error.code === 'UNKNOWN_ACTION');
+export function isLocalMockMode() {
+  return localMockEnabled();
 }
 
 function cloudError(code, message) {
@@ -183,17 +175,57 @@ function checkLocalTextContent(text, scene) {
   }
 }
 
+const MUTATING_CLOUD_ACTIONS = [
+  'create',
+  'react',
+  'resolve',
+  'hide',
+  'createComment',
+  'reportComment',
+  'hideComment',
+  'createFeedback',
+  'recordViralAttribution',
+  'prepareUpload',
+  'uploadPreparedFile',
+  'updateProfile'
+];
+
+function markCommitStatus(error, commitStatus, fallbackMessage = '云端请求失败') {
+  const target = error instanceof Error
+    ? error
+    : cloudError(error && error.code, String(error && (error.errMsg || error.message) || fallbackMessage));
+  target.commitStatus = commitStatus;
+  return target;
+}
+
 async function callPostsFunction(action, data = {}) {
-  const result = await wx.cloud.callFunction({
-    name: 'posts',
-    data: {
-      action,
-      ...data
+  let result = null;
+  try {
+    result = await wx.cloud.callFunction({
+      name: config.cloud.functions.posts,
+      data: {
+        action,
+        ...data
+      }
+    });
+  } catch (error) {
+    if (MUTATING_CLOUD_ACTIONS.indexOf(action) >= 0) {
+      throw markCommitStatus(error, 'unknown');
     }
-  });
-  const payload = result.result || {};
-  if (!payload.ok) {
-    throw cloudError(payload.code, payload.message);
+    throw error;
+  }
+  const payload = result && result.result && typeof result.result === 'object'
+    ? result.result
+    : {};
+  if (payload.ok !== true) {
+    const error = cloudError(payload.code, payload.message);
+    error.commitStatus = payload.ok === false || MUTATING_CLOUD_ACTIONS.indexOf(action) < 0
+      ? 'rejected'
+      : 'unknown';
+    if (payload.retryAfterMs) {
+      error.retryAfterMs = Number(payload.retryAfterMs) || 0;
+    }
+    throw error;
   }
   return payload.data || {};
 }
@@ -245,11 +277,16 @@ function ensureShareDemoPost(posts) {
 function seedPosts() {
   const stored = wx.getStorageSync(STORAGE_KEY);
   if (Array.isArray(stored) && stored.length) {
-    const ensured = ensureShareDemoPost(stored);
+    const ensured = localMockEnabled()
+      ? ensureShareDemoPost(stored)
+      : { posts: stored, changed: false };
     if (ensured.changed) {
       wx.setStorageSync(STORAGE_KEY, ensured.posts);
     }
     return ensured.posts;
+  }
+  if (!localMockEnabled()) {
+    return [];
   }
   wx.setStorageSync(STORAGE_KEY, mockPosts);
   return mockPosts;
@@ -314,19 +351,36 @@ function normalizeComment(comment) {
   };
 }
 
-async function fetchPosts(options = {}) {
-  if (!shouldUseCloud()) {
+async function fetchPosts(center, options = {}) {
+  if (!cloudConfigured()) {
     return seedPosts();
   }
+  if (!cloudAvailable()) {
+    throw cloudError('CLOUD_UNAVAILABLE', '附近信息暂时无法连接，请稍后重试');
+  }
+  if (!hasLegalConsents()) {
+    throw cloudError('CONSENT_REQUIRED', '同意当前协议和隐私政策后可查看附近任务');
+  }
+  await ensureConsentSynced();
   const data = await callPostsFunction('list', {
+    center: center && Number.isFinite(Number(center.latitude)) && Number.isFinite(Number(center.longitude))
+      ? {
+          latitude: Number(center.latitude),
+          longitude: Number(center.longitude)
+        }
+      : null,
+    radiusMeters: config.nearbyRadiusMeters,
     includeHidden: Boolean(options.includeHidden),
     limit: config.maxVisiblePosts
   });
   return (data.posts || []).map(normalizePost).filter(Boolean);
 }
 
-async function loadPosts(options = {}) {
+async function loadPosts(center, options = {}) {
   if (options.localOnly) {
+    if (cloudConfigured()) {
+      throw cloudError('LOCAL_DATA_DISABLED', '生产环境不允许使用本地示例任务');
+    }
     if (!options.force) {
       const cached = cachedPosts(options);
       if (cached) {
@@ -347,7 +401,7 @@ async function loadPosts(options = {}) {
   }
 
   const source = postsCacheSource(options);
-  postsLoadPromise = fetchPosts(options)
+  postsLoadPromise = fetchPosts(center, options)
     .then((posts) => {
       postsLoadPromise = null;
       return rememberPosts(posts, {
@@ -358,37 +412,43 @@ async function loadPosts(options = {}) {
     .catch((error) => {
       postsLoadPromise = null;
       addDiagnostic('store.loadPosts', error);
-      return rememberPosts(seedPosts(), { includeHidden: true, source: 'local' });
+      throw error;
     });
   return postsLoadPromise;
 }
 
-async function findPost(id) {
+async function findPost(id, options = {}) {
   const postId = String(id || '').trim();
   if (!postId) {
     return null;
   }
-  const localPost = localPostById(postId);
-  if (!shouldUseCloud()) {
-    return localPost;
+  if (!cloudConfigured()) {
+    return localPostById(postId);
   }
-  if (localPost && localPost.id === SHARE_DEMO_POST_ID) {
-    return localPost;
+  if (!cloudAvailable()) {
+    throw cloudError('CLOUD_UNAVAILABLE', '任务暂时无法加载，请稍后重试');
   }
-  const cached = cachedPosts({ includeHidden: true }) || cachedPosts();
-  const cachedPost = cached ? cached.find((post) => post.id === postId) : null;
-  if (cachedPost) {
-    return cachedPost;
-  }
-  try {
-    const data = await callPostsFunction('get', { id: postId });
-    return normalizePost(data.post) || localPost;
-  } catch (error) {
-    if (isCloudFallbackError(error)) {
-      return localPost;
+  if (!options.publicShare) {
+    if (!hasLegalConsents()) {
+      throw cloudError('CONSENT_REQUIRED', '同意当前协议和隐私政策后可查看任务');
     }
-    throw error;
+    await ensureConsentSynced();
   }
+  // A public share must always be re-authorized by the V2 backend. Reusing an
+  // admin/includeHidden cache here could expose content that is no longer
+  // public after moderation or retention.
+  if (!options.publicShare) {
+    const cached = cachedPosts({ includeHidden: true }) || cachedPosts();
+    const cachedPost = cached ? cached.find((post) => post.id === postId) : null;
+    if (cachedPost) {
+      return cachedPost;
+    }
+  }
+  const data = await callPostsFunction('get', {
+    id: postId,
+    publicShare: Boolean(options.publicShare)
+  });
+  return normalizePost(data.post);
 }
 
 function loadReactionMap() {
@@ -424,6 +484,14 @@ function validationError(message) {
   const error = new Error(message);
   error.code = 'VALIDATION_FAILED';
   return error;
+}
+
+function requireRequestId(request) {
+  const requestId = String(request && request.requestId || '').trim();
+  if (!requestId) {
+    throw validationError('请求标识缺失，请重新提交');
+  }
+  return requestId;
 }
 
 function resolveExpiresAt(input, now) {
@@ -486,7 +554,7 @@ function derivePost(post, now, center) {
   return {
     ...post,
     status,
-    distance: distanceMeters(center, post)
+    distance: center ? distanceMeters(center, post) : null
   };
 }
 
@@ -518,7 +586,7 @@ function viewablePost(post, center = config.defaultCenter) {
 
 async function sortedDerivedPosts(center, options = {}) {
   const now = Date.now();
-  const posts = await loadPosts(options);
+  const posts = await loadPosts(center, options);
   const sourcePosts = options.includeHidden
     ? posts
     : posts.filter((post) => post.status !== 'hidden');
@@ -538,12 +606,15 @@ export async function listPosts(center = config.defaultCenter, options = {}) {
   return posts.slice(0, config.maxVisiblePosts);
 }
 
-export async function getPost(id) {
-  const post = await findPost(id);
-  return viewablePost(post);
+export async function getPost(id, options = {}) {
+  const post = await findPost(id, options);
+  const hasCenter = options.center
+    && Number.isFinite(Number(options.center.latitude))
+    && Number.isFinite(Number(options.center.longitude));
+  return viewablePost(post, hasCenter ? options.center : null);
 }
 
-export async function createPost(input) {
+export async function createPost(input, request) {
   const user = getCurrentUser();
   if (user.isGuest) {
     throw authRequiredError();
@@ -551,31 +622,42 @@ export async function createPost(input) {
 
   if (cloudConfigured()) {
     if (!shouldUseCloud()) {
-      throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
+      throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
     }
+    await ensureConsentSynced();
+    const requestId = requireRequestId(request);
     try {
       const data = await callPostsFunction('create', {
+        requestId,
         input: {
-          ...input,
-          publisher: user.nickname,
-          publisherAvatarUrl: user.avatarUrl || ''
+          title: input.title,
+          body: input.body,
+          category: input.category,
+          intent: input.intent,
+          placeName: input.placeName,
+          latitude: input.latitude,
+          longitude: input.longitude,
+          expiryHours: input.expiryHours,
+          expiresAt: input.expiresAt,
+          expiryType: input.expiryType,
+          imageUploads: Array.isArray(input.imageUploads) ? input.imageUploads : []
         }
       });
       const post = normalizePost(data.post);
       if (!post) {
-        throw cloudError('CLOUD_REQUIRED', '任务未保存，请稍后再试');
+        throw markCommitStatus(
+          cloudError('CLOUD_REQUIRED', '任务提交结果无法确认，请使用原内容重试'),
+          'unknown'
+        );
       }
       rememberCloudPost(post);
       return post;
     } catch (error) {
-      if (isCloudFallbackError(error)) {
-        throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
-      }
       throw error;
     }
   }
 
-  const posts = await loadPosts();
+  const posts = await loadPosts(config.defaultCenter);
   const markerId = posts.reduce((max, post) => Math.max(max, Number(post.markerId) || 0), 0) + 1;
   const now = Date.now();
   checkLocalTextContent(input.title, 'post title');
@@ -642,25 +724,31 @@ function saveLocalComments(comments) {
   wx.setStorageSync(COMMENTS_STORAGE_KEY, comments);
 }
 
-export async function listPostComments(id) {
+export async function listPostComments(id, options = {}) {
   const postId = String(id || '').trim();
   if (!postId) {
     return [];
   }
 
-  if (shouldUseCloud()) {
-    try {
-      const data = await callPostsFunction('listComments', { id: postId });
-      return (data.comments || [])
-        .map(normalizeComment)
-        .filter(Boolean)
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, MAX_COMMENTS_PER_POST);
-    } catch (error) {
-      if (!isCommentFallbackError(error)) {
-        throw error;
-      }
+  if (cloudConfigured()) {
+    if (!cloudAvailable()) {
+      throw cloudError('CLOUD_UNAVAILABLE', '评论暂时无法加载，请稍后重试');
     }
+    if (!options.publicShare) {
+      if (!hasLegalConsents()) {
+        throw cloudError('CONSENT_REQUIRED', '同意当前协议和隐私政策后可查看评论');
+      }
+      await ensureConsentSynced();
+    }
+    const data = await callPostsFunction('listComments', {
+      id: postId,
+      publicShare: Boolean(options.publicShare)
+    });
+    return (data.comments || [])
+      .map(normalizeComment)
+      .filter(Boolean)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, MAX_COMMENTS_PER_POST);
   }
 
   return loadLocalComments()
@@ -671,7 +759,7 @@ export async function listPostComments(id) {
     .slice(0, MAX_COMMENTS_PER_POST);
 }
 
-export async function createPostComment(id, body) {
+export async function createPostComment(id, body, request) {
   const user = getCurrentUser();
   if (user.isGuest) {
     throw authRequiredError();
@@ -681,26 +769,22 @@ export async function createPostComment(id, body) {
 
   if (cloudConfigured()) {
     if (!shouldUseCloud()) {
-      throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
+      throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
     }
-    try {
-      const data = await callPostsFunction('createComment', {
-        id: postId,
-        body: text,
-        author: user.nickname,
-        authorAvatarUrl: user.avatarUrl || ''
-      });
-      const comment = normalizeComment(data.comment);
-      if (comment) {
-        return comment;
-      }
-      throw cloudError('CLOUD_REQUIRED', '评论未保存，请稍后再试');
-    } catch (error) {
-      if (isCommentFallbackError(error)) {
-        throw cloudError('CONTENT_SECURITY_UNAVAILABLE', '内容审核暂不可用，请稍后再试');
-      }
-      throw error;
+    await ensureConsentSynced();
+    const data = await callPostsFunction('createComment', {
+      id: postId,
+      body: text,
+      requestId: requireRequestId(request)
+    });
+    const comment = normalizeComment(data.comment);
+    if (comment) {
+      return comment;
     }
+    throw markCommitStatus(
+      cloudError('CLOUD_REQUIRED', '评论提交结果无法确认，请使用原内容重试'),
+      'unknown'
+    );
   }
 
   const now = Date.now();
@@ -728,27 +812,25 @@ export async function createPostComment(id, body) {
 }
 
 export async function reactToPost(id, action) {
-  if (shouldUseCloud()) {
-    try {
-      const data = await callPostsFunction('react', {
-        id,
-        reaction: action
-      });
-      const post = normalizePost(data.post);
-      if (data.reactedAt || data.duplicate) {
-        rememberReaction(id, action, data.reactedAt || Date.now());
-      }
-      if (post) {
-        rememberCloudPost(post);
-      } else {
-        removeCachedPost(id);
-      }
-      return post ? viewablePost(post) : null;
-    } catch (error) {
-      if (!isCloudFallbackError(error)) {
-        throw error;
-      }
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
     }
+    await ensureConsentSynced();
+    const data = await callPostsFunction('react', {
+      id,
+      reaction: action
+    });
+    const post = normalizePost(data.post);
+    if (data.reactedAt || data.duplicate) {
+      rememberReaction(id, action, data.reactedAt || Date.now());
+    }
+    if (post) {
+      rememberCloudPost(post);
+    } else {
+      removeCachedPost(id);
+    }
+    return post ? viewablePost(post) : null;
   }
 
   const now = Date.now();
@@ -780,19 +862,17 @@ export async function reactToPost(id, action) {
 }
 
 export async function resolvePost(id) {
-  if (shouldUseCloud()) {
-    try {
-      const data = await callPostsFunction('resolve', { id });
-      const post = normalizePost(data.post);
-      if (post) {
-        rememberCloudPost(post);
-      }
-      return post ? viewablePost(post) : null;
-    } catch (error) {
-      if (!isCloudFallbackError(error)) {
-        throw error;
-      }
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
     }
+    await ensureConsentSynced();
+    const data = await callPostsFunction('resolve', { id });
+    const post = normalizePost(data.post);
+    if (post) {
+      rememberCloudPost(post);
+    }
+    return post ? viewablePost(post) : null;
   }
 
   const now = Date.now();
@@ -810,21 +890,19 @@ export async function resolvePost(id) {
 }
 
 export async function hidePost(id) {
-  if (shouldUseCloud()) {
-    try {
-      const data = await callPostsFunction('hide', { id });
-      const post = normalizePost(data.post);
-      if (post) {
-        rememberCloudPost(post);
-      } else {
-        removeCachedPost(id);
-      }
-      return;
-    } catch (error) {
-      if (!isCloudFallbackError(error)) {
-        throw error;
-      }
+  if (cloudConfigured()) {
+    if (!shouldUseCloud()) {
+      throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
     }
+    await ensureConsentSynced();
+    const data = await callPostsFunction('hide', { id });
+    const post = normalizePost(data.post);
+    if (post) {
+      rememberCloudPost(post);
+    } else {
+      removeCachedPost(id);
+    }
+    return;
   }
   updateLocalPost(id, { status: 'hidden' });
 }
@@ -865,6 +943,7 @@ export async function reportComment(postId, commentId, reason) {
     if (!shouldUseCloud()) {
       throw cloudError('CLOUD_REQUIRED', '举报通道暂不可用，请稍后再试');
     }
+    await ensureConsentSynced();
     const data = await callPostsFunction('reportComment', {
       id: cleanPostId,
       commentId: cleanCommentId,
@@ -924,6 +1003,7 @@ export async function hideComment(postId, commentId) {
     if (!shouldUseCloud()) {
       throw cloudError('CLOUD_REQUIRED', '评论处置通道暂不可用，请稍后再试');
     }
+    await ensureConsentSynced();
     const data = await callPostsFunction('hideComment', {
       id: cleanPostId,
       commentId: cleanCommentId
@@ -955,6 +1035,7 @@ export async function listReportedComments() {
     if (!shouldUseCloud()) {
       throw cloudError('CLOUD_REQUIRED', '评论审核队列暂不可用，请稍后再试');
     }
+    await ensureConsentSynced();
     const comments = [];
     let offset = 0;
     while (comments.length < MAX_REPORTED_COMMENTS) {
@@ -983,20 +1064,133 @@ export async function listReportedComments() {
     .sort((a, b) => (b.lastReportedAt || 0) - (a.lastReportedAt || 0));
 }
 
-export async function preparePostImageUpload(ext, index) {
-  if (!shouldUseCloud()) {
+async function prepareImageUpload(purpose, ext, index, requestId) {
+  if (!cloudConfigured()) {
     return null;
   }
-  try {
-    const data = await callPostsFunction('prepareUpload', {
-      ext,
-      index
-    });
-    return data.cloudPath || null;
-  } catch (error) {
-    if (isCloudFallbackError(error)) {
-      return null;
+  if (!shouldUseCloud()) {
+    throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
+  }
+  await ensureConsentSynced();
+  const data = await callPostsFunction('prepareUpload', {
+    purpose,
+    ext,
+    index,
+    requestId
+  });
+  if (!data.uploadId || !data.cloudPath) {
+    throw markCommitStatus(
+      cloudError('UPLOAD_PREPARE_FAILED', '上传准备结果无法确认，请稍后重试'),
+      'unknown'
+    );
+  }
+  return {
+    uploadId: data.uploadId,
+    cloudPath: data.cloudPath
+  };
+}
+
+export function preparePostImageUpload(ext, index, requestId) {
+  return prepareImageUpload('post', ext, index, requestId);
+}
+
+export function prepareAvatarUpload(ext, requestId) {
+  return prepareImageUpload('avatar', ext, 0, requestId);
+}
+
+function readLocalFileBase64(filePath) {
+  return new Promise((resolve, reject) => {
+    if (!wx.getFileSystemManager) {
+      const error = cloudError('FILE_READ_UNAVAILABLE', '当前微信版本无法读取待上传图片');
+      error.commitStatus = 'rejected';
+      reject(error);
+      return;
     }
+    const fileSystem = wx.getFileSystemManager();
+    if (!fileSystem || typeof fileSystem.readFile !== 'function') {
+      const error = cloudError('FILE_READ_UNAVAILABLE', '当前微信版本无法读取待上传图片');
+      error.commitStatus = 'rejected';
+      reject(error);
+      return;
+    }
+    fileSystem.readFile({
+      filePath,
+      encoding: 'base64',
+      success: (result) => resolve(String(result && result.data || '')),
+      fail: (cause) => {
+        const error = cloudError('FILE_READ_FAILED', '图片读取失败，请重新选择');
+        error.cause = cause;
+        error.commitStatus = 'rejected';
+        reject(error);
+      }
+    });
+  });
+}
+
+function decodedBase64Size(contentBase64) {
+  const source = String(contentBase64 || '').replace(/\s/g, '');
+  if (!source) {
+    return 0;
+  }
+  const padding = source.endsWith('==') ? 2 : (source.endsWith('=') ? 1 : 0);
+  return Math.floor(source.length * 3 / 4) - padding;
+}
+
+// Storage remains READONLY for the mini program. The V2 function validates the
+// prepared session, file signature, dimensions and content before writing the
+// object, then returns the only fileID the client may attach to an entity.
+export async function uploadPreparedLocalFile(uploadId, filePath) {
+  const cleanUploadId = String(uploadId || '').trim();
+  if (!cleanUploadId) {
+    throw validationError('上传会话缺失，请重新选择图片');
+  }
+  const contentBase64 = await readLocalFileBase64(filePath);
+  const byteSize = decodedBase64Size(contentBase64);
+  if (!byteSize || byteSize > MAX_PREPARED_UPLOAD_BYTES) {
+    const error = cloudError('IMAGE_TOO_LARGE', '图片需小于1MB');
+    error.commitStatus = 'rejected';
     throw error;
   }
+  const data = await callPostsFunction('uploadPreparedFile', {
+    uploadId: cleanUploadId,
+    contentBase64
+  });
+  const fileId = String(data.fileId || '').trim();
+  if (!fileId || fileId.indexOf('cloud://') !== 0) {
+    throw markCommitStatus(
+      cloudError('IMAGE_UPLOAD_FAILED', '图片上传结果无法确认，请使用原图片重试'),
+      'unknown'
+    );
+  }
+  return fileId;
+}
+
+export async function updateCloudProfile(input = {}) {
+  if (!cloudConfigured()) {
+    return {
+      nickname: String(input.nickname || '').trim(),
+      avatarUrl: input.avatarUpload && input.avatarUpload.fileId
+        ? input.avatarUpload.fileId
+        : ''
+    };
+  }
+  if (!shouldUseCloud()) {
+    throw cloudError('CONSENT_REQUIRED', '请先同意当前协议和隐私政策');
+  }
+  await ensureConsentSynced();
+  const profilePatch = {};
+  if (input.nickname !== undefined) {
+    profilePatch.nickname = String(input.nickname || '').trim();
+  }
+  if (input.avatarUpload) {
+    profilePatch.avatarUpload = input.avatarUpload;
+  }
+  const data = await callPostsFunction('updateProfile', profilePatch);
+  if (!data.profile) {
+    throw markCommitStatus(
+      cloudError('PROFILE_UPDATE_FAILED', '资料保存结果无法确认，请使用原内容重试'),
+      'unknown'
+    );
+  }
+  return data.profile;
 }

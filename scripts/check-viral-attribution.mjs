@@ -264,8 +264,10 @@ function assertDetailWiring() {
   assert.match(detailJs, /relaySession: relayShare\.relaySession/, 'detail should record the same relay session that it puts into the share path');
   assert.match(detailJs, /const conversionAction = receiverConversionAction\(this\.data\.receiverConversionPrompt\)/, 'receiver conversion relay should derive confirm/comment action from the share path');
   assert.match(detailJs, /conversionAction,\s*shareChannel: 'app_message',\s*relaySession: relayShare\.relaySession/s, 'receiver conversion relay events should include confirm/comment action and app message channel');
-  assert.match(detailJs, /onShareTimeline\(\)[\s\S]*?createViralRelaySession\(this\.data\.attributionSession, post,[\s\S]*?shareChannel: 'timeline'[\s\S]*?recordShareRelay\(this\.data\.attributionSession, post,[\s\S]*?shareChannel: 'timeline'/, 'timeline re-share should create and record a timeline relay session');
+  assert.match(detailJs, /onShareTimeline\(\)[\s\S]*?createViralRelaySession\(this\.data\.attributionSession, post,[\s\S]*?shareChannel: 'timeline'[\s\S]*?this\.recordRelay\(post,[\s\S]*?shareChannel: 'timeline'/, 'timeline re-share should create and record a timeline relay session through the consent/read-only guard');
   assert.match(detailJs, /recordShareRelay\(this\.data\.attributionSession, post/, 'detail share should record best-effort relay attribution');
+  assert.match(detailJs, /canRecordAttribution\(\)[\s\S]*?!this\.data\.readOnlyMode[\s\S]*?this\.data\.attributionSession[\s\S]*?hasLegalConsents\(\)/, 'scene 1154 must disable all attribution writes');
+  assert.match(detailJs, /if \(!this\.canRecordAttribution\(\)\) \{\s*return \{ path, relaySession: null \};/, 'no-consent and scene 1154 shares must not generate relay query identifiers');
   assert.doesNotMatch(
     detailJs.match(/recordShareConversion\(this\.data\.attributionSession, this\.data\.post, 'comment'\)[\s\S]{0,120}/)?.[0] || '',
     /body|commentDraft/,

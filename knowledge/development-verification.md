@@ -3,14 +3,15 @@
 ## 本地准备
 
 1. 安装 Node.js 20 或兼容版本。
-2. 在仓库根目录运行 `npm ci --ignore-scripts`。
+2. 在需要更新依赖时分别在三个 V2 云函数目录使用锁文件安装；页面代码没有 bundler 依赖。
 3. 运行 `npm run check`。
 4. 使用 WeChat DevTools 打开仓库。
 5. 公共 `project.config.json` 保持 `touristappid`；真实 AppID 只写入被忽略的
    `project.private.config.json`。
 
-本地模式可使用 mock 数据和 `wx` storage。共享数据、图片、管理员身份和微信内容安全必须
-在真实 CloudBase 环境验证。
+mock 只有在 CloudBase 未配置且显式开发开关开启时才可用，并显示“开发示例”标识。生产
+配置读取失败不得回退 mock。共享数据、图片、管理员身份和微信内容安全必须在真实 CloudBase
+与真实 AppID 环境验证。
 
 ## 自动检查
 
@@ -26,7 +27,8 @@ npm run check
 - 知识库结构和 wikilink。
 - 发布、详情、信任动作、评论、管理、隐私、内容安全和传播规则。
 - 地图列表布局、生命周期和性能防回归。
-- CloudBase 数据边界与权限相关静态检查。
+- CloudBase 数据边界、V2 后端、生产 mock 隔离、包边界和权限相关静态检查；当前 readiness
+  汇总 31 个脚本，其中包含 DevTools 服务端口归属分类器的纯行为测试。
 
 修改 JavaScript 后还应对相关文件运行 `node --check`；提交前运行：
 
@@ -34,10 +36,22 @@ npm run check
 git diff --check
 ```
 
+三个 V2 云函数还需分别运行 `npm audit --omit=dev --prefix <目录>`。发布评审必须并行执行
+仓库规定的三个原生只读独立评审，任何失败、阻塞或不完整结果都会阻塞完成。
+
 CI 在 push 和 pull request 上执行相同的 `npm run check`。本地检查、CI、分支保护和真实
 小程序验收是四个独立层次，任何一个通过都不能替代其他层。
 
 ## WeChat DevTools 验收
+
+服务端口接入预检可运行：
+
+```bash
+npm run check:devtools-smoke -- --port <DevTools 实际服务端口>
+```
+
+该命令只在端口可连、CLI/项目存在且监听进程归属可确认时返回 `ready`；它会明确保留 UI 和
+真机为未验证。`ready` 不是用户旅程通过，实际页面仍需 DevTools 自动化或人工操作证据。
 
 至少覆盖：
 
@@ -47,6 +61,8 @@ CI 在 push 和 pull request 上执行相同的 `npm run check`。本地检查�
 - 详情评论、确认/过时/举报去重、关闭态与过期态。
 - 评论举报原因、阈值隐藏、管理员队列与手动隐藏。
 - 好友分享、朋友圈、接收者确认/评论和二跳来源。
+- 已同意用户从好友分享打开自己的任务/评论时保留本人状态；未同意与朋友圈保持公开只读。
+- 公共读取限流、账户同意同步、头像替换 `superseded` 与引用安全清理。
 - 隐私协议、位置单独同意、撤回和个人信息权利申请回执。
 - 窄屏、键盘、安全区、长文案、原生地图层和列表滚动。
 

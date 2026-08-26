@@ -4,6 +4,13 @@ import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  buildAccessBlockers,
+  confirmServicePortOwner,
+  isDevToolsLikeProcess,
+  parseLsofListenerOutput,
+  verificationScopeLines
+} from './devtools-smoke-access-core.mjs';
 
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const defaultPort = 9420;
@@ -343,10 +350,6 @@ function lineDeclaresPort(line, port) {
   return dashedPattern.test(line) || plainPattern.test(line);
 }
 
-function isDevToolsLikeProcess(line) {
-  return /(wechat|微信|devtools|wechatwebdevtools|nwjs)/i.test(line);
-}
-
 function checkIdeHttpPortProcess(port, pathsToRedact) {
   const processList = readProcessList(pathsToRedact);
 
@@ -374,6 +377,34 @@ function checkIdeHttpPortProcess(port, pathsToRedact) {
     matchingCount: matchingLines.length,
     devtoolsLikeCount: devtoolsLikeLines.length,
     otherIdePortCount: otherIdePortLines.length
+  };
+}
+
+function checkPortListenerOwner(port) {
+  const result = spawnSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], {
+    encoding: 'utf8',
+    timeout: 2500,
+    maxBuffer: 256 * 1024
+  });
+
+  if (result.error && result.error.code === 'ENOENT') {
+    return {
+      ok: false,
+      available: false,
+      listenerCount: 0,
+      devtoolsLikeListenerCount: 0,
+      detail: 'lsof unavailable'
+    };
+  }
+
+  const counts = parseLsofListenerOutput(result.stdout);
+  return {
+    ok: result.status === 0 && counts.listenerCount > 0,
+    available: true,
+    ...counts,
+    detail: counts.listenerCount > 0
+      ? `${counts.listenerCount} listener row(s), ${counts.devtoolsLikeListenerCount} DevTools-like`
+      : 'no listener rows'
   };
 }
 
@@ -420,29 +451,7 @@ function runOpenAttempt(project, cli, options, pathsToRedact) {
   };
 }
 
-function buildBlockers({ project, cli, port, idePort }) {
-  const blockers = [];
-
-  if (!project.ok) {
-    blockers.push('project path is not a readable WeChat mini program project');
-  }
-
-  if (!cli.ok) {
-    blockers.push('WeChat DevTools CLI is unavailable');
-  }
-
-  if (!port.ok) {
-    blockers.push('requested DevTools service port is not listening');
-  }
-
-  if (!idePort.ok) {
-    blockers.push('no process declares the requested ide-http-port');
-  }
-
-  return blockers;
-}
-
-function buildSuggestions({ status, project, cli, port, idePort, openAttempt }) {
+function buildSuggestions({ status, project, cli, port, owner, openAttempt }) {
   if (status === 'ready') {
     return [
       'Continue with manual WeChat DevTools smoke checks and record real observations separately.',
@@ -460,7 +469,7 @@ function buildSuggestions({ status, project, cli, port, idePort, openAttempt }) 
     suggestions.push('Install or reopen WeChat DevTools, or set WECHAT_DEVTOOLS_CLI to the DevTools CLI executable.');
   }
 
-  if (!port.ok || !idePort.ok) {
+  if (!port.ok || !owner.ok) {
     suggestions.push('In WeChat DevTools UI, enable Settings -> Security Settings -> Service Port, then reopen this project.');
     suggestions.push('Confirm the DevTools service port matches --port; the default checked here is 9420.');
   }
@@ -485,6 +494,8 @@ function buildReport(context) {
     cli,
     port,
     idePort,
+    lsof,
+    owner,
     openAttempt,
     blockers,
     status
@@ -498,7 +509,12 @@ function buildReport(context) {
     `- project: ${describeProjectPath(options.projectPath)} (${project.ok ? 'ok' : 'blocked'}; ${project.detail})`,
     `- DevTools CLI: ${yesNo(cli.ok)} (${cli.state}; ${cli.source})`,
     `- service port ${options.port}: ${yesNo(port.ok)} (${port.detail})`,
-    `- ide-http-port process: ${yesNo(idePort.ok)} (${idePort.detail})`
+    `- service port owner: ${yesNo(owner.ok)} (${owner.source}; ${owner.detail})`,
+    `- lsof listener evidence: ${yesNo(lsof.ok)} (${lsof.detail})`,
+    `- ide-http-port process: ${yesNo(idePort.ok)} (${idePort.detail})`,
+    '',
+    'Verification scope:',
+    ...verificationScopeLines.map((line) => `- ${line}`)
   ];
 
   if (openAttempt) {
@@ -558,7 +574,9 @@ try {
     : null;
   const port = await checkPortListening(options.port, options.timeoutMs);
   const idePort = checkIdeHttpPortProcess(options.port, pathsToRedact);
-  const blockers = buildBlockers({ project, cli, port, idePort });
+  const lsof = checkPortListenerOwner(options.port);
+  const owner = confirmServicePortOwner({ lsof, idePort });
+  const blockers = buildAccessBlockers({ project, cli, port, owner });
   const status = blockers.length === 0 ? 'ready' : 'blocked';
   const report = buildReport({
     options,
@@ -566,6 +584,8 @@ try {
     cli,
     port,
     idePort,
+    lsof,
+    owner,
     openAttempt,
     blockers,
     status

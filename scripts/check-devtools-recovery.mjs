@@ -47,6 +47,7 @@ requireText('rerun with exactly one opt-in recovery mode: --quit-reopen or --app
 requireText('rerun without --dry-run using', 'selected dry-run next step');
 requireText('after the app-level quit/reopen', 'app-mode next-step wording');
 requireText('Run actual DevTools/manual journey checks separately after access is ready.', 'manual evidence next step');
+requireText("options.strict && after.status !== 'ready'", 'strict failure for blocked and unknown after states');
 
 requireText('makeRedactor', 'path and secret redaction helper');
 requireText('summarize(result.stdout, redact)', 'stdout summarization with redaction');

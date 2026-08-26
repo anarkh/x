@@ -106,7 +106,7 @@ export function buildPublishSpreadPlan(post = {}, commentCount = 0) {
 }
 
 export function buildPublishSpreadSharePath(postId, query = {}) {
-  const params = [['id', String(postId || '')]];
+  const params = [['id', String(postId || '')], ['from', 'share']];
   Object.keys(query || {}).forEach((key) => {
     if (key === 'id' || key === 'from') {
       // Keep the receiver on a normal detail page; the spread plan is publisher-only.

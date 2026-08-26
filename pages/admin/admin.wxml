@@ -4,7 +4,7 @@
     <view class="title">管理控制台</view>
   </view>
 
-  <view class="summary-grid">
+  <view wx:if="{{!postsLoading && !postsError}}" class="summary-grid">
     <view class="panel summary-card urgent">
       <view class="metric">{{stats.needsReview}}</view>
       <view class="muted">待处理</view>
@@ -99,7 +99,7 @@
     </view>
   </view>
 
-  <view class="panel search-panel">
+  <view wx:if="{{!postsLoading && !postsError}}" class="panel search-panel">
     <view class="search-row">
       <input
         class="search-input"
@@ -127,10 +127,15 @@
     <view>
       <view class="section-title">处置队列</view>
     </view>
-    <button class="ghost-button" bindtap="refresh">刷新</button>
+    <button class="ghost-button" disabled="{{postsLoading}}" bindtap="refresh">{{postsLoading ? '加载中' : '刷新'}}</button>
   </view>
 
-  <view wx:if="{{!visiblePosts.length}}" class="panel empty-panel">
+  <view wx:if="{{postsError}}" class="panel empty-panel">
+    <view class="empty-title">处置队列读取失败</view>
+    <view class="muted">{{postsError}}</view>
+  </view>
+
+  <view wx:if="{{!postsLoading && !postsError && !visiblePosts.length}}" class="panel empty-panel">
     <view class="empty-title">没有匹配内容</view>
   </view>
 

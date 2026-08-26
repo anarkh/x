@@ -1,0 +1,9 @@
+{
+  "triggers": [
+    {
+      "name": "dailyRetentionSweepV2",
+      "type": "timer",
+      "config": "0 17 3 * * * *"
+    }
+  ]
+}

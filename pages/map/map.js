@@ -1,4 +1,4 @@
-import { listPosts, canUseCloudPosts } from '../../utils/store.js';
+import { isLocalMockMode, listPosts } from '../../utils/store.js';
 import { markerFromPost } from '../../utils/geo.js';
 import {
   decorateMapPost,
@@ -59,6 +59,9 @@ Page({
     markers: [],
     showList: false,
     showLocation: false,
+    feedStatus: 'loading',
+    feedMessage: '正在加载附近任务',
+    isDevelopmentExample: isLocalMockMode(),
     diagnosticVisible: isDiagnosticsEnabled(),
     diagnosticTitle: '地图启动中',
     bootStatus: '正在准备定位和附近信息',
@@ -208,6 +211,7 @@ Page({
           name: 'current'
         };
         app.globalData.center = center;
+        app.globalData.locationKnown = true;
         this.setData({ center, showLocation: true, mapRegion: null }, () => {
           if (!this.mapPageActive || locationRequestId !== this.locationRequestId) {
             wx.hideLoading();
@@ -274,14 +278,16 @@ Page({
     }
     const requestId = this.nextPostsRequestId();
     this.setBootStatus('正在加载附近信息');
+    this.setData({
+      feedStatus: 'loading',
+      feedMessage: '正在加载附近任务'
+    });
     try {
       const posts = await this.buildPosts(this.data.center);
       if (requestId !== this.postsRequestId) {
         return;
       }
-      const launchFocus = this.consumeLaunchFocus(posts, {
-        allowDeferToCloud: canUseCloudPosts()
-      });
+      const launchFocus = this.consumeLaunchFocus(posts, { allowDeferToCloud: false });
       if (launchFocus) {
         this.pendingSelectedPost = launchFocus.post;
         const center = {
@@ -300,97 +306,33 @@ Page({
             return;
           }
           this.applyPostFilters(posts, 'all', null);
+          this.setData({ feedStatus: 'ready', feedMessage: '' });
           this.hideDiagnostics();
-          this.refreshFromCloud(this.data.center);
         });
         return;
       }
       this.applyPostFilters(posts, this.data.activeCategory, this.data.mapRegion);
+      this.setData({ feedStatus: 'ready', feedMessage: '' });
       this.hideDiagnosticsSoon();
-      this.refreshFromCloud(this.data.center);
     } catch (error) {
       if (requestId === this.postsRequestId) {
+        this.applyPostFilters([], this.data.activeCategory, this.data.mapRegion, {
+          clearSelection: true
+        });
+        const consentRequired = error && error.code === 'CONSENT_REQUIRED';
+        this.setData({
+          feedStatus: consentRequired ? 'consent_required' : 'error',
+          feedMessage: consentRequired
+            ? '同意当前协议和隐私政策后可查看真实附近任务'
+            : '附近任务加载失败，请检查网络后重试'
+        });
         this.showDiagnostics('地图加载失败', '附近信息加载失败，已记录最近错误', error);
       }
     }
   },
 
-  // Local-first, cloud-second: buildPosts paints instantly from the local seed
-  // (locked by check-map-feed), then this optional takeover pulls the shared
-  // cloud feed so users actually see other people's tasks. It is a no-op unless
-  // cloud is configured, ready, and the user has accepted the current legal
-  // consents, so the local-only experience is unchanged when cloud is off.
-  async refreshFromCloud(center) {
-    if (!this.mapPageActive || !canUseCloudPosts()) {
-      return;
-    }
-    // Share the postsRequestId counter with refresh() so the latest load —
-    // local or cloud — always wins and a stale cloud result is dropped.
-    const requestId = this.nextPostsRequestId();
-    try {
-      const posts = await listPosts(center);
-      if (!this.mapPageActive || requestId !== this.postsRequestId) {
-        return;
-      }
-      // Launch-window density signal: the cloud feed is sliced to
-      // config.maxVisiblePosts, so hitting that count means older tasks in this
-      // area were dropped and the seed region may exceed the 100-marker cap.
-      // Recorded once per session into the (default-off) diagnostics panel so
-      // operators can catch overflow without a viewport query / redeploy.
-      if (posts.length >= config.maxVisiblePosts && !this.feedSaturatedLogged) {
-        this.feedSaturatedLogged = true;
-        addDiagnostic('map.feedSaturated', `云端返回达到 ${config.maxVisiblePosts} 上限，种子区域可能超限`);
-      }
-      // A share deep link may target a cloud-only task the local paint could not
-      // see; the cloud feed is the last chance, so report a genuine miss here.
-      const launchFocus = this.consumeLaunchFocus(posts, { allowDeferToCloud: false });
-      if (launchFocus) {
-        this.pendingSelectedPost = launchFocus.post;
-        const focusCenter = {
-          latitude: launchFocus.post.latitude,
-          longitude: launchFocus.post.longitude,
-          name: 'selected'
-        };
-        app.globalData.center = focusCenter;
-        this.setData({
-          center: focusCenter,
-          activeCategory: 'all',
-          showList: launchFocus.showList,
-          mapRegion: null
-        }, () => {
-          if (!this.mapPageActive || requestId !== this.postsRequestId) {
-            return;
-          }
-          this.moveMapToCenter(focusCenter);
-          this.applyPostFilters(posts, 'all', null);
-          this.hideDiagnostics();
-        });
-        return;
-      }
-      this.applyPostFilters(this.mergeSelectedLocalPost(posts), this.data.activeCategory, this.data.mapRegion);
-    } catch (error) {
-      // The local paint already succeeded, so a cloud failure only gets recorded.
-      addDiagnostic('map.refreshFromCloud', error);
-    }
-  },
-
-  // Keep a deep-linked or tapped task that only exists in the local seed (e.g.
-  // the manual-share demo fixture) present after the cloud feed takes over, so
-  // the takeover never yanks the user's current selection out from under them.
-  mergeSelectedLocalPost(cloudPosts) {
-    const selectedId = (this.pendingSelectedPost && this.pendingSelectedPost.id)
-      || (this.data.selectedPost && this.data.selectedPost.id)
-      || '';
-    if (!selectedId || cloudPosts.some((post) => post.id === selectedId)) {
-      return cloudPosts;
-    }
-    const localPost = this.posts.find((post) => post.id === selectedId);
-    return localPost ? [localPost, ...cloudPosts] : cloudPosts;
-  },
-
   async buildPosts(center) {
-    // Keep the map first paint independent from cloud/network startup timing.
-    return listPosts(center, { localOnly: true });
+    return listPosts(center, { force: true });
   },
 
   consumeLaunchFocus(posts, options = {}) {
@@ -486,9 +428,8 @@ Page({
     if (error) {
       addDiagnostic('map.runtime', error);
     }
-    // The map always has local fallback data, so a runtime error never leaves a
-    // blank screen. Keep the raw diagnostic surface hidden from shipped users;
-    // it stays recorded and is viewable once diagnostics are enabled.
+    // Keep the raw diagnostic surface hidden from shipped users; the visible
+    // feed error state remains the production recovery path.
     if (!isDiagnosticsEnabled()) {
       return;
     }
@@ -563,6 +504,14 @@ Page({
     });
     this.initialLocationPending = false;
     this.refresh();
+  },
+
+  retryFeed() {
+    this.refresh();
+  },
+
+  goPrivacy() {
+    wx.navigateTo({ url: '/pages/privacy/privacy?consent=1' });
   },
 
   nextPostsRequestId() {

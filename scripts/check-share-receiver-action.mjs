@@ -9,11 +9,6 @@ process.on('warning', (warning) => {
 
 const { buildShareReceiverActionStrip } = await import('../utils/share-receiver-actions.js');
 const { buildShareReceiverGuide } = await import('../utils/share-receiver.js');
-const {
-  default: mockPosts,
-  SHARE_DEMO_POST_ID,
-  SHARE_DEMO_TTL_MS
-} = await import('../utils/mock-posts.js');
 
 function post(overrides = {}) {
   return {
@@ -99,16 +94,6 @@ const shareGuideEnd = detailWxml.indexOf('<view wx:if="{{receiverConversionPromp
 const shareGuideBlock = detailWxml.slice(shareGuideStart, shareGuideEnd);
 const mapReturnIndex = shareGuideBlock.indexOf('share-receiver-map-return');
 const actionStripIndex = shareGuideBlock.indexOf('shareReceiverActionStrip && !receiverConversionPrompt');
-const shareDemoPost = mockPosts.find((item) => item.id === SHARE_DEMO_POST_ID);
-
-assert.equal(SHARE_DEMO_POST_ID, 'post_001', 'manual share launch should keep using the stable demo post id');
-assert.equal(SHARE_DEMO_TTL_MS, 30 * 24 * 60 * 60 * 1000, 'manual share demo should stay valid for 30 days');
-assert.ok(shareDemoPost, 'mock data should include the manual share demo post');
-assert.ok(
-  shareDemoPost.expiresAt - Date.now() > 29 * 24 * 60 * 60 * 1000,
-  'manual share demo post should not expire during a normal test session'
-);
-
 assert.match(detailJs, /buildShareReceiverActionStrip/, 'detail page should import share receiver action helper');
 assert.match(detailJs, /shareReceiverActionStrip: null/, 'receiver action strip should default to hidden');
 assert.match(detailJs, /buildShareReceiverActionStrip\(post,\s*\{\s*entryFrom: this\.data\.entryQuery\.from\s*\}\s*\)/s, 'detail page should build strip only from entry query');
@@ -138,13 +123,16 @@ assert.match(
   /!showPublishSuccess && !shareReceiverGuide && !receiverConversionPrompt && !actionRelayPrompt && !commentRelayPrompt && shareMessage/,
   'ordinary share panel should stay hidden while receiver guidance or relay prompts are active'
 );
-assert.match(storeJs, /ensureShareDemoPost/, 'store should refresh an expired locally stored share demo post');
-assert.match(storeJs, /SHARE_DEMO_MIN_TTL_MS/, 'store should refresh the share demo before it gets close to expiring');
 assert.match(
   storeJs,
-  /localPost && localPost\.id === SHARE_DEMO_POST_ID/,
-  'manual share demo should prefer the fresh local fixture over stale cloud data'
+  /if \(!options\.publicShare\) \{[\s\S]*?const cached = cachedPosts/,
+  'public-share reads must bypass user/admin caches and be re-authorized by V2'
 );
+assert.match(storeJs, /publicShare: Boolean\(options\.publicShare\)/, 'share get should explicitly request the public read boundary');
+assert.match(detailJs, /buildEntryContext\(entryQuery\)/, 'detail should derive timeline single-page read-only context');
+assert.match(detailJs, /shouldUsePublicShareRead\(entryContext, hasLegalConsents\(\)\)/, 'consented friend-share readers should retain personalized V2 reads');
+assert.match(detailJs, /canFallbackToPublicShareRead\(entryContext, error && error\.code\)/, 'consent failures on a shared detail should retain an exact public fallback');
+assert.match(detailJs, /readOnlyMode: entryContext\.readOnly/, 'detail should bind scene 1154 to a read-only UI mode');
 assert.match(detailWxss, /\.share-receiver-actions\b/, 'detail styles should include receiver action strip styles');
 assert.match(
   readinessScript,

@@ -18,12 +18,24 @@ const config = {
   cloud: {
     enabled: true,
     envId: 'cloud1-d4ga42hl16934fbdf',
+    functions: {
+      posts: 'postsV2',
+      roles: 'getMyRoleV2',
+      retention: 'dataRetentionV2'
+    },
     collections: {
       posts: 'posts',
       admins: 'admins',
       feedback: 'feedback_items'
     }
   },
+  development: {
+    // Local storage remains available when CloudBase is deliberately disabled,
+    // but realistic mock UGC must be opted into for development and is never a
+    // production/network fallback.
+    useMockData: false
+  },
+  nearbyRadiusMeters: 5000,
   maxVisiblePosts: 100,
   categories: [
     { value: 'check_in', label: '打卡' },
